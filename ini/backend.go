@@ -104,16 +104,21 @@ func addSection(src []byte, key string, fields map[string]any) ([]byte, error) {
 	}
 	eol := ending(src, row{start: len(src)})
 	var block strings.Builder
-	block.WriteString("[" + key + "]")
+	block.WriteByte('[')
+	block.WriteString(key)
+	block.WriteByte(']')
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		if !validKey(name, false) {
 			return nil, intact.ErrInvalidPath
 		}
-		text, e := render(fields[name], 0)
-		if e != nil {
-			return nil, e
+		text, err := render(fields[name], 0)
+		if err != nil {
+			return nil, err
 		}
-		block.WriteString(eol + name + "=" + text)
+		block.WriteString(eol)
+		block.WriteString(name)
+		block.WriteByte('=')
+		block.WriteString(text)
 	}
 	// Do not turn the previous section's footer into the new header's head.
 	end := len(src)
