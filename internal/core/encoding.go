@@ -78,6 +78,10 @@ func (c charset) encode(text []byte) ([]byte, error) {
 	if !utf8.Valid(text) {
 		return nil, intact.ErrEncoding
 	}
+	// In a Unicode source without a BOM, a leading U+FEFF reads back as a BOM.
+	if c.marker == nil && c.id != intact.Windows1251 && bytes.HasPrefix(text, []byte("\uFEFF")) {
+		return nil, fmt.Errorf("%w: leading U+FEFF reads as a byte order mark", intact.ErrEncoding)
+	}
 	if c.codec == nil {
 		return text, nil
 	}
