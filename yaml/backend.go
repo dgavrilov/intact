@@ -43,9 +43,9 @@ func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error)
 		}
 		return core.Splice(src, site.keyToken, site.key.End, key), nil
 	case c.Op == core.OpSet && c.Target != nil:
-		return replaceValue(src, c.Target, c.Value)
+		return replaceValue(src, root, c.Target, c.Value)
 	default:
-		return editCollection(src, c)
+		return editCollection(src, root, c)
 	}
 }
 
@@ -96,10 +96,10 @@ func quoteStyle(raw []byte) byte {
 	return 0
 }
 
-func replaceValue(src []byte, target *core.Item, value any) ([]byte, error) {
+func replaceValue(src []byte, root, target *core.Item, value any) ([]byte, error) {
 	site := siteOf(target)
 	if !site.flow && len(target.Children) > 0 {
-		return replaceBlockCollection(src, target, value)
+		return replaceBlockCollection(src, root, target, value)
 	}
 	from, to := site.token, target.End
 	raw := src[from:to]
@@ -136,7 +136,7 @@ func encodeReplacement(dst []byte, value any, style byte, tagged bool) ([]byte, 
 
 // replaceBlockCollection replaces the entries together with their comments.
 // The comments of the collection itself stay.
-func replaceBlockCollection(src []byte, target *core.Item, value any) ([]byte, error) {
+func replaceBlockCollection(src []byte, root, target *core.Item, value any) ([]byte, error) {
 	first, last := target.Children[0], target.Children[len(target.Children)-1]
 	from, to := first.From, breakStart(src, last.To)
 	if first.To <= first.From || last.To <= last.From {
@@ -151,7 +151,7 @@ func replaceBlockCollection(src []byte, target *core.Item, value any) ([]byte, e
 	var out []byte
 	var err error
 	if isNonemptyCollection(value) {
-		out, err = appendBlockYAML(nil, value, indent, eol, indentStep(src, target))
+		out, err = appendBlockYAML(nil, value, indent, eol, indentStep(src, root, target))
 	} else {
 		out = append(slices.Clip(eol), indent...)
 		out, err = encodeReplacement(out, value, 0, siteOf(target).tagged)

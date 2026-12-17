@@ -66,6 +66,14 @@ func TestCollectionEdits(t *testing.T) {
 			"- x: 1\r\n- y: 2", "- x: 1\r\n  z: 3\r\n- y: 2",
 			func(n core.Node) error { return n.At(0, "z").Set(3) },
 		},
+		"empty flow takes the document step": {
+			"a:\n    b: 1\nx: [\n]\n", "a:\n    b: 1\nx: [\n    1\n]\n",
+			func(n core.Node) error { return n.At("x").Append(1) },
+		},
+		"block insert takes the document step": {
+			"a:\n    b: 1\nx:\n- 1\n", "a:\n    b: 1\nx:\n- 1\n-\n    - 2\n",
+			func(n core.Node) error { return n.At("x").Append([]int{2}) },
+		},
 		"nested mapping without final newline": {
 			"x:\r\n    a: 1", "x:\r\n    a: 1\r\n    b:\r\n        c: 2",
 			func(n core.Node) error { return n.At("x", "b").Set(map[string]int{"c": 2}) },

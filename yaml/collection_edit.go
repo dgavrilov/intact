@@ -8,7 +8,7 @@ import (
 	"github.com/dgavrilov/intact/internal/core"
 )
 
-func editCollection(src []byte, c core.Change) ([]byte, error) {
+func editCollection(src []byte, root *core.Item, c core.Change) ([]byte, error) {
 	parent := c.Parent
 	if c.Op == core.OpInsert && c.Target != nil {
 		parent = c.Target
@@ -44,13 +44,13 @@ func editCollection(src []byte, c core.Change) ([]byte, error) {
 		prefix = []byte("- ")
 	}
 	if !flow {
-		return insertBlock(src, parent, index, prefix, c.Value)
+		return insertBlock(src, root, parent, index, prefix, c.Value)
 	}
 	entry, err := appendYAML(prefix, c.Value, 0)
 	if err != nil {
 		return nil, err
 	}
-	return insertFlow(src, parent, index, entry), nil
+	return insertFlow(src, root, parent, index, entry), nil
 }
 
 // Reuse the last simple key's separator, never its tags or comments.
@@ -118,7 +118,7 @@ func deleteBlock(src []byte, parent, child *core.Item) ([]byte, error) {
 	return core.Splice(src, from, breakStart(src, to), empty), nil
 }
 
-func insertBlock(src []byte, parent *core.Item, index int, prefix []byte, value any) ([]byte, error) {
+func insertBlock(src []byte, root, parent *core.Item, index int, prefix []byte, value any) ([]byte, error) {
 	children := parent.Children
 	ref := children[min(index, len(children)-1)]
 	indent := blockIndentation(src, ref)
@@ -147,7 +147,7 @@ func insertBlock(src []byte, parent *core.Item, index int, prefix []byte, value 
 	switch value.(type) {
 	case []any, map[string]any:
 		text = bytes.TrimRight(text, " \t")
-		step := indentStep(src, parent)
+		step := indentStep(src, root, parent)
 		text, err = appendBlockYAML(text, value, deeperIndent(indent, step), eol, step)
 	default:
 		text, err = appendYAML(text, value, 0)
@@ -169,23 +169,34 @@ func deeperIndent(indent []byte, step int) []byte {
 	return out
 }
 
-// indentStep finds the indentation step of the first nested block
-// collection in item, item itself included.
-func indentStep(src []byte, item *core.Item) int {
+// indentStep finds the indentation step in item, then in the whole document.
+func indentStep(src []byte, root, item *core.Item) int {
+	if step := nestedStep(src, item); step > 0 {
+		return step
+	}
+	if step := nestedStep(src, root); step > 0 {
+		return step
+	}
+	return defaultStep
+}
+
+// nestedStep finds the indentation step of the first nested block collection
+// in item, item itself included. It returns 0 when there is none.
+func nestedStep(src []byte, item *core.Item) int {
 	site := siteOf(item)
 	if site.flow || site.alias != nil || len(item.Children) == 0 {
-		return defaultStep
+		return 0
 	}
 	at, child := site.entry, siteOf(item.Children[0]).entry
 	if step := (child - lineStart(src, child)) - (at - lineStart(src, at)); step > 0 && child > at {
 		return step
 	}
 	for _, c := range item.Children {
-		if len(c.Children) != 0 && !siteOf(c).flow && siteOf(c).alias == nil {
-			return indentStep(src, c)
+		if step := nestedStep(src, c); step > 0 {
+			return step
 		}
 	}
-	return defaultStep
+	return 0
 }
 
 // Only whitespace, comments and a possible comma occur in this gap.
@@ -263,10 +274,10 @@ func flowSpace(src []byte, children []*core.Item, index int) []byte {
 	return []byte{' '}
 }
 
-func insertFlow(src []byte, parent *core.Item, index int, entry []byte) []byte {
+func insertFlow(src []byte, root, parent *core.Item, index int, entry []byte) []byte {
 	children := parent.Children
 	if len(children) == 0 {
-		return fillFlow(src, parent, entry)
+		return fillFlow(src, root, parent, entry)
 	}
 	if index == len(children) {
 		return appendFlow(src, parent, entry)
@@ -284,13 +295,13 @@ func insertFlow(src []byte, parent *core.Item, index int, entry []byte) []byte {
 	return core.Splice(src, at, at, entry)
 }
 
-func fillFlow(src []byte, parent *core.Item, entry []byte) []byte {
+func fillFlow(src []byte, root, parent *core.Item, entry []byte) []byte {
 	at := parent.End - 1
 	start := len(bytes.TrimRight(src[:at], " \t"))
 	if start != lineStart(src, at) {
 		return core.Splice(src, start, start, append(src[start:at:at], entry...))
 	}
-	text := deeperIndent(src[start:at], defaultStep)
+	text := deeperIndent(src[start:at], indentStep(src, root, parent))
 	text = append(text, entry...)
 	return core.Splice(src, start, start, append(text, localBreak(src, breakStart(src, start))...))
 }
