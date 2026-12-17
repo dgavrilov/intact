@@ -173,7 +173,7 @@ func (n Node) Raw() ([]byte, error) {
 		return nil, e
 	}
 	if x.Start < 0 || x.End < x.Start || x.End > len(n.d.text) {
-		return nil, intact.ErrUnsupported
+		return nil, fmt.Errorf("raw %v: %w: value is not one token", n.path, intact.ErrUnsupported)
 	}
 	return bytes.Clone(n.d.text[x.Start:x.End]), nil
 }
@@ -185,7 +185,7 @@ func (n Node) Len() (int, error) {
 		return 0, e
 	}
 	if x.Kind != intact.Object && x.Kind != intact.Array {
-		return 0, intact.ErrTypeMismatch
+		return 0, fmt.Errorf("len %v: %w", n.path, intact.ErrTypeMismatch)
 	}
 	return len(x.Children), nil
 }

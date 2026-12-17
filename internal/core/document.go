@@ -103,7 +103,7 @@ func New(b Backend, empty []byte, opts ...intact.Option) (*Document, error) {
 func open(b Backend, c charset, text, body []byte) (*Document, error) {
 	root, err := b.Parse(text)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", intact.ErrSyntax, err)
+		return nil, parseError(err)
 	}
 	return &Document{backend: b, charset: c, original: text, root: root, text: text, body: body}, nil
 }
