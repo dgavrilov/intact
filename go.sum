@@ -4,9 +4,5 @@ github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdD
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833 h1:m7a30wJ45djC/ls5amVj1TymLhb/pO+n3fG+Cjm05nY=
 github.com/tailscale/hujson v0.0.0-20261128205455-cb690bbf4833/go.mod h1:8/zr1Tv0+cKpVtGCEB/7YfRXr2TszsMxMXLaT8YuBgU=
-gitlab.com/phpboyscout/go/errors v0.4.1 h1:dIe0XMAkQlY1ICGhtbU+5ioJD5Wj5prkF+QP1nwuf0M=
-gitlab.com/phpboyscout/go/errors v0.4.1/go.mod h1:/8d5w6/fFkCJDVkxZTd8vmVuqzJTmMorsfBtRz1cz30=
-gitlab.com/phpboyscout/go/yamldoc v0.10.1 h1:jNBY13nTQrXRtfL/ngxQbPWKec6A3jfm3Tw4aQo07zs=
-gitlab.com/phpboyscout/go/yamldoc v0.10.1/go.mod h1:y+YOSrzkWtAHI++Fg/3UNbqTB+4vgK/74LcVFPcMrsY=
 golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
 golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=

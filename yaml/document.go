@@ -10,10 +10,10 @@ import (
 
 // Parse reads an independent copy of data.
 func Parse(data []byte, opts ...intact.Option) (*Document, error) {
-	return newDocument(core.Parse(backend{}, data, opts...))
+	return newDocument(core.Parse(streamBackend{}, data, opts...))
 }
 
 // New creates an empty mapping with the requested encoding.
 func New(opts ...intact.Option) (*Document, error) {
-	return newDocument(core.New(backend{}, []byte("{}"), opts...))
+	return newDocument(core.New(streamBackend{}, []byte("{}"), opts...))
 }

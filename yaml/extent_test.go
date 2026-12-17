@@ -12,7 +12,7 @@ func TestEntryExtents(t *testing.T) {
 	t.Parallel()
 	const src = "# head\na: 1 # line\nlist:\r\n  - one\r\n  - two # note\r\n" +
 		"flow: [\n  1, # c\n  2\n  ]\n? key\n: {k: v}\n"
-	root, err := backend{}.Parse([]byte(src))
+	root, err := readStream([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
