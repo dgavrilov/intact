@@ -53,6 +53,7 @@ func TestRenderValues(t *testing.T) {
 	date := gotoml.LocalDate{Year: 2026, Month: 12, Day: 16}
 	clock := gotoml.LocalTime{Hour: 1, Minute: 2, Second: 3, Nanosecond: 500000000, Precision: 3}
 	badClock := gotoml.LocalTime{Precision: -1}
+	fineClock := gotoml.LocalTime{Nanosecond: 120000}
 	badDay := gotoml.LocalDate{Year: 2023, Month: 4, Day: 31}
 	badHour := gotoml.LocalTime{Hour: 24}
 	x := []any{"x"}
@@ -77,6 +78,10 @@ func TestRenderValues(t *testing.T) {
 		{"local date", "x=1", x, set(date), "x=2026-12-16", nil},
 		{"local time", "x=1", x, set(clock), "x=01:02:03.500", nil},
 		{"time precision", "x=1", x, set(gotoml.LocalTime{Hour: 1, Precision: 10}), "", intact.ErrOutOfRange},
+		{"auto precision", "x=1", x, set(gotoml.LocalTime{Hour: 1, Nanosecond: 500000000}), "x=01:00:00.5", nil},
+		{"auto precision date-time", "x=1", x, set(gotoml.LocalDateTime{LocalDate: date, LocalTime: fineClock}), "x=2026-12-16T00:00:00.00012", nil},
+		{"auto precision in array", "x=1", x, set([]any{gotoml.LocalTime{Nanosecond: 1}}), "x=[00:00:00.000000001]", nil},
+		{"precision drops digits", "x=1", x, set(gotoml.LocalTime{Nanosecond: 500000001, Precision: 3}), "", intact.ErrOutOfRange},
 		{"local date-time", "x=1", x, set(gotoml.LocalDateTime{LocalDate: date, LocalTime: clock}), "x=2026-12-16T01:02:03.500", nil},
 		{"date-time precision", "x=1", x, set(gotoml.LocalDateTime{LocalDate: date, LocalTime: badClock}), "", intact.ErrOutOfRange},
 		{"nested", "x=1", x, set([]any{[]any{1, "a"}, map[string]any{"b c": []any{}, "d": map[string]any{}}}),

@@ -231,6 +231,12 @@ func (n Node) checkValue(c *Change) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// A format can give its own types the form they take after a reparse.
+	if f, ok := n.d.backend.(interface{ Normalize(any) (any, error) }); ok {
+		if v, err = f.Normalize(v); err != nil {
+			return false, err
+		}
+	}
 	c.Value = v
 	if c.Op == OpSet && c.Target != nil && equalValue(c.Target, v) {
 		return true, nil

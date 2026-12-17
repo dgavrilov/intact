@@ -3,6 +3,7 @@ package toml
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -116,6 +117,57 @@ func renderLocalDate(dst []byte, x toml.LocalDate) ([]byte, error) {
 		return nil, intact.ErrOutOfRange
 	}
 	return append(dst, x.String()...), nil
+}
+
+// Normalize gives local times the precision a reparse reports. Precision 0
+// selects the fewest digits that keep the nanoseconds. A smaller precision
+// that drops nonzero digits is out of range.
+func (backend) Normalize(v any) (any, error) {
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, len(x))
+		for i, elem := range x {
+			n, err := backend{}.Normalize(elem)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = n
+		}
+		return out, nil
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, elem := range x {
+			n, err := backend{}.Normalize(elem)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = n
+		}
+		return out, nil
+	case toml.LocalTime:
+		return normalizeClock(x)
+	case toml.LocalDateTime:
+		clock, err := normalizeClock(x.LocalTime)
+		x.LocalTime = clock
+		return x, err
+	}
+	return v, nil
+}
+
+func normalizeClock(x toml.LocalTime) (toml.LocalTime, error) {
+	if x.Nanosecond <= 0 || x.Nanosecond > 999999999 || x.Precision < 0 || x.Precision > 9 {
+		return x, nil
+	}
+	digits := 9
+	for n := x.Nanosecond; n%10 == 0; n /= 10 {
+		digits--
+	}
+	if x.Precision == 0 {
+		x.Precision = digits
+	} else if x.Precision < digits {
+		return x, fmt.Errorf("%w: precision %d drops nanoseconds", intact.ErrOutOfRange, x.Precision)
+	}
+	return x, nil
 }
 
 func renderLocalTime(dst []byte, x toml.LocalTime) ([]byte, error) {
