@@ -2,6 +2,7 @@ package jsonc
 
 import (
 	"bytes"
+	"fmt"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
@@ -72,6 +73,10 @@ func insert(src []byte, p *core.Item, index int, value []byte) ([]byte, error) {
 	sep := separator(src, p, index)
 	if index < len(p.Children) {
 		n := p.Children[index]
+		// A comment between a comma and a value on one line has no owner.
+		if len(headComments(src, n)) > 0 && bytes.IndexByte(sep, '\n') < 0 {
+			return nil, fmt.Errorf("%w: the head comment of element %d would lose its owner", intact.ErrUnsupported, index)
+		}
 		pos := headStart(src, n)
 		return core.Splice(src, pos, pos, append(append(value, ','), sep...)), nil
 	}
