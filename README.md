@@ -11,7 +11,7 @@ unchanged.
 go get github.com/dgavrilov/intact
 ```
 
-Requires Go 1.24 or later.
+Requires Go 1.24 or later. No external dependencies.
 
 | Package                             | Format                                     |
 | ----------------------------------- | ------------------------------------------ |
@@ -229,8 +229,11 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 
 ### TOML
 
-- Supports tables, dotted keys, inline tables, arrays of tables and the local date/time types of
-  `go-toml/v2`. There is no null.
+- Supports tables, dotted keys, inline tables and arrays of tables. There is no null.
+- `Value` returns `toml.LocalDate`, `toml.LocalTime` or `toml.LocalDateTime` for values without a
+  time zone, and `time.Time` for dates with a time zone. Use the types from
+  `github.com/dgavrilov/intact/toml` instead of `go-toml/v2` when setting or inspecting local
+  values.
 - A table can span non-adjacent regions. A new key in a table that only headers define is written as
   a new `[table]` section at the end of the document.
 - The root foot is the comment block after the last expression; the last table has no own foot.

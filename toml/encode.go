@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/dgavrilov/intact"
-	"github.com/pelletier/go-toml/v2"
 )
 
 func quote(s string, style byte) []byte {
@@ -63,11 +62,11 @@ func render(dst []byte, v any, style byte) ([]byte, error) {
 		return renderFloat(dst, x), nil
 	case time.Time:
 		return renderTime(dst, x)
-	case toml.LocalDate:
+	case LocalDate:
 		return renderLocalDate(dst, x)
-	case toml.LocalTime:
+	case LocalTime:
 		return renderLocalTime(dst, x)
-	case toml.LocalDateTime:
+	case LocalDateTime:
 		b, err := renderLocalDate(dst, x.LocalDate)
 		if err != nil {
 			return nil, err
@@ -115,9 +114,8 @@ func renderTime(dst []byte, x time.Time) ([]byte, error) {
 	return b, nil
 }
 
-func renderLocalDate(dst []byte, x toml.LocalDate) ([]byte, error) {
-	if x.Year < 0 || x.Year > 9999 || x.Month < 1 || x.Month > 12 || x.Day < 1 ||
-		x.Day > time.Date(x.Year, time.Month(x.Month)+1, 0, 0, 0, 0, 0, time.UTC).Day() {
+func renderLocalDate(dst []byte, x LocalDate) ([]byte, error) {
+	if x.Year < 0 || x.Year > 9999 || x.Month < 1 || x.Month > 12 || x.Day < 1 || x.Day > daysIn(x.Month, x.Year) {
 		return nil, intact.ErrOutOfRange
 	}
 	return append(dst, x.String()...), nil
@@ -148,9 +146,9 @@ func (backend) Normalize(v any) (any, error) {
 			out[k] = n
 		}
 		return out, nil
-	case toml.LocalTime:
+	case LocalTime:
 		return normalizeClock(x)
-	case toml.LocalDateTime:
+	case LocalDateTime:
 		clock, err := normalizeClock(x.LocalTime)
 		x.LocalTime = clock
 		return x, err
@@ -158,7 +156,7 @@ func (backend) Normalize(v any) (any, error) {
 	return v, nil
 }
 
-func normalizeClock(x toml.LocalTime) (toml.LocalTime, error) {
+func normalizeClock(x LocalTime) (LocalTime, error) {
 	if x.Nanosecond <= 0 || x.Nanosecond > 999999999 || x.Precision < 0 || x.Precision > 9 {
 		return x, nil
 	}
@@ -174,7 +172,7 @@ func normalizeClock(x toml.LocalTime) (toml.LocalTime, error) {
 	return x, nil
 }
 
-func renderLocalTime(dst []byte, x toml.LocalTime) ([]byte, error) {
+func renderLocalTime(dst []byte, x LocalTime) ([]byte, error) {
 	if x.Precision < 0 || x.Precision > 9 || x.Hour < 0 || x.Hour > 23 || x.Minute < 0 || x.Minute > 59 ||
 		x.Second < 0 || x.Second > 59 || x.Nanosecond < 0 || x.Nanosecond > 999999999 {
 		return nil, intact.ErrOutOfRange

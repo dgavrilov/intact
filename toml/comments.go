@@ -94,14 +94,6 @@ func (s source) rootFoot(start int) span {
 	return r
 }
 
-func (s source) lineEnd(i int) int {
-	end := s.after(i)
-	for end > i && (s[end-1] == '\n' || s[end-1] == '\r') {
-		end--
-	}
-	return end
-}
-
 func (s source) commentLines(r span) []string {
 	var lines []string
 	for i := r.lo; i < r.hi; i = s.after(i) {

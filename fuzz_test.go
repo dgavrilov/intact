@@ -89,7 +89,12 @@ func FuzzJSONC(f *testing.F) {
 }
 
 func FuzzTOML(f *testing.F) {
-	for _, s := range []string{"", "a = 1 # c\n", "[t]\nx = [1, 2] # l\n[[r]]\ny = 'q'\n", "a.b = 01:02:03.5\nd = 2026-01-02T03:04:05+05:30\n"} {
+	for _, s := range []string{
+		"", "a = 1 # c\n", "[t]\nx = [1, 2] # l\n[[r]]\ny = 'q'\n",
+		"a.b = 01:02:03.5\nd = 2026-01-02T03:04:05+05:30\n",
+		"[[a]]\n[a.b]\nx=1\n[[a]]\n[a.b]\nx=2\n", "a=[{b.c=1,b.d=2},{b=3}]",
+		"a.b=1\n[a]\n", "x = [0xff, 1_000.0, -inf, nan, 12:34, 2000-02-29]",
+	} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) { fuzzDocument(t, toml.Parse, src) })

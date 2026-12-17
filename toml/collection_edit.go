@@ -60,44 +60,6 @@ func (s source) mergeDeletions(edits []patch) []patch {
 	return merged
 }
 
-func (s source) newline(pos int) string {
-	end := s.after(pos)
-	if end == 0 || s[end-1] != '\n' {
-		end = s.line(pos)
-	}
-	if end >= 2 && s[end-2] == '\r' {
-		return "\r\n"
-	}
-	return "\n"
-}
-
-func (s source) addLines(at int, text []byte, nl string) patch {
-	if at > 0 && s[at-1] != '\n' {
-		text = append([]byte(nl), text...)
-	} else if len(s) > 0 {
-		text = append(text, nl...)
-	}
-	return patch{span{at, at}, text}
-}
-
-func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error) {
-	s := source(src)
-	switch c.Op {
-	case core.OpRename:
-		return s.rename(c.Target, c.Name)
-	case core.OpComments:
-		return s.changeComments(root, c.Target, c.Comments)
-	case core.OpInsert:
-		return s.insert(c.Target, c.Index, c.Value)
-	case core.OpDelete:
-		return s.delete(root, c)
-	case core.OpSet:
-		return s.set(root, c)
-	default:
-		return nil, intact.ErrUnsupported
-	}
-}
-
 func (s source) rename(n *core.Item, name string) ([]byte, error) {
 	var edits []patch
 	for _, key := range info(n).keys {
