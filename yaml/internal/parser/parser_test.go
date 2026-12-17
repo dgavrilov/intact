@@ -92,7 +92,8 @@ func TestUnclosedSequence(t *testing.T) {
 		if err == nil {
 			continue
 		}
-		if _, ok := errors.AsType[*parser.LoadError](err); !ok {
+		var loadErr *parser.LoadError
+		if !errors.As(err, &loadErr) {
 			t.Fatalf("want syntax error, got %v", err)
 		}
 		return

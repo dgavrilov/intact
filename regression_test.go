@@ -128,17 +128,41 @@ func TestFloatIdentity(t *testing.T) {
 	}
 }
 
-func TestWindows1251HasNoBOM(t *testing.T) {
-	src := []byte{0xef, 0xbb, 0xbf, '=', '1'}
-	d, err := ini.Parse(src, intact.WithEncoding(intact.Windows1251))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d.HasBOM() || d.Encoding() != intact.Windows1251 || text(t, d) != string(src) {
-		t.Fatalf("bom=%v enc=%v", d.HasBOM(), d.Encoding())
-	}
-	if v, err := d.At("п»ї").AsString(); err != nil || v != "1" {
-		t.Fatal(v, err)
+func TestSingleByteEncodings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		id         intact.Encoding
+		key, value string
+		encoded    byte
+	}{
+		{intact.Windows1251, "п»ї", "Ё", 0xa8},
+		{intact.Windows1252, "ï»¿", "€", 0x80},
+		{intact.Latin1, "ï»¿", "é", 0xe9},
+		{intact.CP866, "я╗┐", "Ё", 0xf0},
+		{intact.KOI8R, "О╩©", "Ё", 0xb3},
+	} {
+		src := []byte{0xef, 0xbb, 0xbf, '=', '1'}
+		d, err := ini.Parse(src, intact.WithEncoding(tc.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.HasBOM() || d.Encoding() != tc.id || text(t, d) != string(src) {
+			t.Fatalf("bom=%v enc=%v", d.HasBOM(), d.Encoding())
+		}
+		n := d.At(tc.key)
+		if v, err := n.AsString(); err != nil || v != "1" {
+			t.Fatal(v, err)
+		}
+		if err := n.Set(tc.value); err != nil {
+			t.Fatal(err)
+		}
+		want := "\xef\xbb\xbf=" + string([]byte{tc.encoded})
+		if got := text(t, d); got != want {
+			t.Fatalf("%d: got %x, want %x", tc.id, got, want)
+		}
+		if err := n.Set("\U0001f30d"); !errors.Is(err, intact.ErrEncoding) || text(t, d) != want {
+			t.Fatalf("%d: failed edit: %v", tc.id, err)
+		}
 	}
 }
 

@@ -65,14 +65,19 @@ func TestTimestampKeepsOffset(t *testing.T) {
 	exact(t, d, "a: !<tag:yaml.org,2002:timestamp> 2020-01-02T13:34:05.000000123+03:30\nlist: [x, "+
 		"!<tag:yaml.org,2002:timestamp> 2020-01-02T05:04:05.000000123-05:00]\n"+
 		"b:\n  t: !<tag:yaml.org,2002:timestamp> 2020-01-02T10:04:05.000000123Z\n")
-	for path, offset := range map[*yaml.Node]int{
-		new(d.At("a")): 3*3600 + 30*60, new(d.At("b", "t")): 0, new(d.At("list", 1)): -5 * 3600,
+	for _, tc := range []struct {
+		node   yaml.Node
+		offset int
+	}{
+		{d.At("a"), 3*3600 + 30*60},
+		{d.At("b", "t"), 0},
+		{d.At("list", 1), -5 * 3600},
 	} {
-		v, err := path.Value()
+		v, err := tc.node.Value()
 		must(t, err)
 		got, ok := v.(time.Time)
-		if _, off := got.Zone(); !ok || !got.Equal(when) || off != offset {
-			t.Fatalf("got %#v, want offset %d", v, offset)
+		if _, off := got.Zone(); !ok || !got.Equal(when) || off != tc.offset {
+			t.Fatalf("got %#v, want offset %d", v, tc.offset)
 		}
 	}
 }

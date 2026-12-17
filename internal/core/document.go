@@ -82,7 +82,7 @@ func Parse(b Backend, data []byte, opts ...intact.Option) (*Document, error) {
 		return nil, err
 	}
 	body := text
-	if c.codec != nil {
+	if c.id != intact.UTF8 {
 		body = bytes.Clone(data[len(c.marker):])
 	}
 	return open(b, c, text, body)

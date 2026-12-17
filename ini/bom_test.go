@@ -6,23 +6,20 @@ import (
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/ini"
-	"golang.org/x/text/encoding/unicode"
 )
 
 func TestLeadingFEFFWithoutBOM(t *testing.T) {
-	le := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).NewEncoder()
-	be := unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM).NewEncoder()
 	for _, tc := range []struct {
 		name string
 		enc  intact.Encoding
-		src  func(string) []byte
+		src  string
 	}{
-		{"utf8", intact.UTF8, func(s string) []byte { return []byte(s) }},
-		{"utf16le", intact.UTF16LE, func(s string) []byte { b, _ := le.Bytes([]byte(s)); return b }},
-		{"utf16be", intact.UTF16BE, func(s string) []byte { b, _ := be.Bytes([]byte(s)); return b }},
+		{"utf8", intact.UTF8, "key=value"},
+		{"utf16le", intact.UTF16LE, "k\x00e\x00y\x00=\x00v\x00a\x00l\x00u\x00e\x00"},
+		{"utf16be", intact.UTF16BE, "\x00k\x00e\x00y\x00=\x00v\x00a\x00l\x00u\x00e"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			src := tc.src("key=value")
+			src := []byte(tc.src)
 			d, err := ini.Parse(src, intact.WithEncoding(tc.enc))
 			must(t, err)
 			if err = d.At("key").Rename("\uFEFFkey"); !errors.Is(err, intact.ErrEncoding) {

@@ -11,7 +11,7 @@ unchanged.
 go get github.com/dgavrilov/intact
 ```
 
-Requires Go 1.26 or later.
+Requires Go 1.24 or later.
 
 | Package                             | Format                                     |
 | ----------------------------------- | ------------------------------------------ |
@@ -86,12 +86,14 @@ at position 0.
 
 ### Encodings
 
-`intact.WithEncoding` accepts `Auto` (default), `UTF8`, `UTF16LE`, `UTF16BE` and `Windows1251`.
-`Auto` detects a UTF-8 or UTF-16 BOM and otherwise uses UTF-8; specify other encodings explicitly.
-Invalid input, a BOM that conflicts with the requested encoding and text that the encoding cannot
-represent return `ErrEncoding`. A BOM is never added. `Windows1251` has no BOM: leading bytes
-`EF BB BF` are text. In a UTF-8 or UTF-16 document without a BOM, an edit that puts U+FEFF at the
-start of the text returns `ErrEncoding`, because the result would read back as a BOM.
+`intact.WithEncoding` accepts `Auto` (default), `UTF8`, `UTF16LE`, `UTF16BE`, `Windows1251`,
+`Windows1252`, `Latin1` (ISO-8859-1), `CP866` and `KOI8R`. `Auto` detects a UTF-8 or UTF-16 BOM and
+otherwise uses UTF-8; specify other encodings explicitly. Invalid input, a BOM that conflicts with
+the requested encoding and text that the encoding cannot represent return `ErrEncoding`. A BOM is
+never added. Single-byte encodings treat leading bytes `EF BB BF` as text. `Windows1252` rejects
+undefined bytes `81`, `8D`, `8F`, `90` and `9D` (hex). `Latin1` accepts every byte, including the
+control characters at `80`–`9F`. In a UTF-8 or UTF-16 document without a BOM, an edit that puts
+U+FEFF at the start of the text returns `ErrEncoding`, because the result would read back as a BOM.
 
 ### Transactions
 

@@ -38,6 +38,10 @@ const (
 	UTF16LE
 	UTF16BE
 	Windows1251
+	Windows1252
+	Latin1 // ISO-8859-1
+	CP866
+	KOI8R
 )
 
 // Option configures parsing or creation of a document.

@@ -2,14 +2,14 @@ package ini_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"slices"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/ini"
-	"golang.org/x/text/encoding/charmap"
-	"golang.org/x/text/encoding/unicode"
 )
 
 func parse(t *testing.T, src string) *ini.Document {
@@ -125,11 +125,18 @@ func TestEncodings(t *testing.T) {
 				var e error
 				switch tc.enc {
 				case intact.UTF16LE:
-					out, e = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).NewEncoder().Bytes(out)
+					out, e = binary.Append(nil, binary.LittleEndian, utf16.Encode([]rune(s)))
 				case intact.UTF16BE:
-					out, e = unicode.UTF16(unicode.BigEndian, unicode.IgnoreBOM).NewEncoder().Bytes(out)
+					out, e = binary.Append(nil, binary.BigEndian, utf16.Encode([]rune(s)))
 				case intact.Windows1251:
-					out, e = charmap.Windows1251.NewEncoder().Bytes(out)
+					switch s {
+					case "; Привет\r\nx=да":
+						out = []byte("; \xcf\xf0\xe8\xe2\xe5\xf2\r\nx=\xe4\xe0")
+					case "; Привет\r\nx=нет":
+						out = []byte("; \xcf\xf0\xe8\xe2\xe5\xf2\r\nx=\xed\xe5\xf2")
+					default:
+						t.Fatalf("missing Windows-1251 fixture for %q", s)
+					}
 				}
 				must(t, e)
 				return slices.Concat(tc.bom, out)
