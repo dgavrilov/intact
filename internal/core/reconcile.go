@@ -10,7 +10,7 @@ import (
 // ReconcileMapping applies a root replacement to a private UTF-8 revision. Only
 // changed leaves reach the backend. A rejected edit discards the entire plan.
 func ReconcileMapping(b Backend, src []byte, root *Item, fields map[string]any) ([]byte, error) {
-	d := Document{backend: b, charset: charset{id: intact.UTF8}, root: root, text: src, body: src}
+	d := Document{backend: b, charset: charset{id: intact.UTF8}, revision: revision{root: root, text: src, body: src}}
 	if err := d.At().reconcile(root, fields); err != nil {
 		return nil, err
 	}

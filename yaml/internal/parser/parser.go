@@ -12,6 +12,7 @@ package parser
 
 import "bytes"
 import "io"
+import "slices"
 
 // ReadHandler is called by the [Parser] when it needs to read more bytes
 // from the input source.  The handler should fill the provided buffer with
@@ -739,8 +740,7 @@ func (parser *Parser) parseNode(event *Event, block, indentless_sequence bool) e
 		} else {
 			for i := range parser.tag_directives {
 				if bytes.Equal(parser.tag_directives[i].handle, tag_handle) {
-					tag = append([]byte(nil), parser.tag_directives[i].prefix...)
-					tag = append(tag, tag_suffix...)
+					tag = slices.Concat(parser.tag_directives[i].prefix, tag_suffix)
 					break
 				}
 			}
@@ -1016,7 +1016,7 @@ func (parser *Parser) splitStemComment(stem_len int) error {
 	} else {
 		// Copy suffix to prevent very strange bugs if someone ever appends
 		// further bytes to the prefix in the stem_comment slice above.
-		parser.HeadComment = append([]byte(nil), parser.HeadComment[stem_len+1:]...)
+		parser.HeadComment = bytes.Clone(parser.HeadComment[stem_len+1:])
 	}
 	return nil
 }

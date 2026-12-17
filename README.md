@@ -11,7 +11,7 @@ unchanged.
 go get github.com/dgavrilov/intact
 ```
 
-Requires Go 1.27.4 or later.
+Requires Go 1.26 or later.
 
 | Package                             | Format                                     |
 | ----------------------------------- | ------------------------------------------ |

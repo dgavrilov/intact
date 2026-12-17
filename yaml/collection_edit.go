@@ -132,7 +132,7 @@ func insertBlock(src []byte, root, parent *core.Item, index int, prefix []byte, 
 			after = eol
 		} else if at == len(src) {
 			eol = localBreak(src, at)
-			before = append(slices.Clip(eol), indent...)
+			before = slices.Concat(eol, indent)
 			after = nil
 		} else {
 			return nil, intact.ErrUnsupported
@@ -140,9 +140,9 @@ func insertBlock(src []byte, root, parent *core.Item, index int, prefix []byte, 
 	} else if at != lineStart(src, at) {
 		// Insert before the first dash of a compact nested sequence.
 		before = nil
-		after = append(slices.Clip(eol), indent...)
+		after = slices.Concat(eol, indent)
 	}
-	text := append(slices.Clip(before), prefix...)
+	text := slices.Concat(before, prefix)
 	var err error
 	switch value.(type) {
 	case []any, map[string]any:
@@ -286,7 +286,7 @@ func insertFlow(src []byte, root, parent *core.Item, index int, entry []byte) []
 	at := child.From
 	if at == lineStart(src, at) {
 		indent := blockIndentation(src, child)
-		text := append(slices.Clip(indent), entry...)
+		text := slices.Concat(indent, entry)
 		text = append(text, ',')
 		return core.Splice(src, at, at, append(text, localBreak(src, at)...))
 	}
@@ -299,7 +299,7 @@ func fillFlow(src []byte, root, parent *core.Item, entry []byte) []byte {
 	at := parent.End - 1
 	start := len(bytes.TrimRight(src[:at], " \t"))
 	if start != lineStart(src, at) {
-		return core.Splice(src, start, start, append(src[start:at:at], entry...))
+		return core.Splice(src, start, start, slices.Concat(src[start:at], entry))
 	}
 	text := deeperIndent(src[start:at], indentStep(src, root, parent))
 	text = append(text, entry...)

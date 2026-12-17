@@ -1,6 +1,7 @@
 package yaml_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dgavrilov/intact"
@@ -57,7 +58,6 @@ func TestStreamReplacement(t *testing.T) {
 		"explicit end":   {"---\n...\n", "---\nnew\n...\n", nil, "new"},
 		"next document":  {"---\r\n---\r\nx: 1", "---\r\nnew\r\n---\r\nx: 1", nil, "new"},
 		"marker only":    {"---", "--- new", nil, "new"},
-		"comment only":   {"---\n# c\n...\n", "---\n# c\nnew\n...\n", nil, "new"},
 		"sequence digit": {"- |\n  old\n", "- |2-\n   x\n", []any{0}, " x"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -66,6 +66,30 @@ func TestStreamReplacement(t *testing.T) {
 			must(t, d.At(tc.path...).Set(tc.value))
 			exact(t, d, tc.want)
 		})
+	}
+}
+
+// A comment in an empty document is its foot and stays one after a write.
+// A stream without a document keeps its comments as a header.
+func TestEmptyDocumentFoot(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		src, want string
+		foot      []string
+	}{
+		{"---\n# c\n...\n", "---\nnew\n# c\n...\n", []string{"c"}},
+		{"---\n# a\n\n# b\n", "---\n# a\n\nnew\n# b\n", []string{"b"}},
+		{"---\r\n# c\r\n---\r\nx: 1", "---\r\nnew\r\n# c\r\n---\r\nx: 1", []string{"c"}},
+		{"# c\n", "# c\n---\nnew\n", nil},
+	} {
+		d := parse(t, tc.src)
+		must(t, d.At().Set("new"))
+		exact(t, d, tc.want)
+		got, err := d.At().Comments()
+		must(t, err)
+		if !slices.Equal(got.Foot, tc.foot) {
+			t.Errorf("%q: got foot %q, want %q", tc.src, got.Foot, tc.foot)
+		}
 	}
 }
 

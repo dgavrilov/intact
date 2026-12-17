@@ -60,7 +60,13 @@ func readStream(src []byte) (*core.Item, error) {
 	if err := r.next(); err != nil {
 		return nil, err
 	}
-	setStreamFoot(src, root, r.event.FootSpans)
+	// The document end can hold trailing comment blocks in both lists.
+	first, second := r.event.FootSpans, r.event.HeadSpans
+	if len(first) != 0 && len(second) != 0 && second[0].Start < first[0].Start {
+		first, second = second, first
+	}
+	setStreamFoot(src, root, first)
+	setStreamFoot(src, root, second)
 	if len(r.anchors) != 0 {
 		streamInfo(root).hasAnchors = true
 	}

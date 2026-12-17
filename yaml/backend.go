@@ -102,6 +102,12 @@ func replaceValue(src []byte, root, target *core.Item, value any) ([]byte, error
 		return replaceBlockCollection(src, root, target, value)
 	}
 	from, to := site.token, target.End
+	if from == to && len(site.foot) != 0 && site.foot[0].Start < from {
+		// An empty document value lies after the foot comment of the
+		// document. The new value goes first to keep the comment a foot.
+		from = lineStart(src, site.foot[0].Start)
+		to = from
+	}
 	raw := src[from:to]
 	if len(raw) != 0 && (raw[0] == '|' || raw[0] == '>') {
 		return replaceBlockScalar(src, target, to, value)
@@ -153,7 +159,7 @@ func replaceBlockCollection(src []byte, root, target *core.Item, value any) ([]b
 	if isNonemptyCollection(value) {
 		out, err = appendBlockYAML(nil, value, indent, eol, indentStep(src, root, target))
 	} else {
-		out = append(slices.Clip(eol), indent...)
+		out = slices.Concat(eol, indent)
 		out, err = encodeReplacement(out, value, 0, siteOf(target).tagged)
 	}
 	if err != nil {

@@ -105,7 +105,7 @@ func open(b Backend, c charset, text, body []byte) (*Document, error) {
 	if err != nil {
 		return nil, parseError(err)
 	}
-	return &Document{backend: b, charset: c, original: text, root: root, text: text, body: body}, nil
+	return &Document{backend: b, charset: c, original: text, revision: revision{root: root, text: text, body: body}}, nil
 }
 
 // At resolves literal keys and zero-based indexes on each access. No steps selects the root.
@@ -202,7 +202,7 @@ func (d *Document) commit(c Change) error {
 	if err != nil {
 		return fmt.Errorf("%w: edit output does not parse: %w", intact.ErrUnsupported, err)
 	}
-	candidate := Document{backend: d.backend, root: root, text: text}
+	candidate := Document{backend: d.backend, revision: revision{root: root, text: text}}
 	if !candidate.verify(d, c) {
 		return fmt.Errorf("%w: edit did not produce the requested result", intact.ErrUnsupported)
 	}
