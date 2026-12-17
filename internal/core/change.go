@@ -291,10 +291,14 @@ func offset(t time.Time) int {
 	return seconds
 }
 
-// number converts n to int64 or a finite float64. A value outside both ranges keeps its token.
+// number converts n to int64 or a finite float64. An integer outside int64 and
+// a value outside float64 keep their token, so precision is never lost.
 func number(n json.Number) any {
 	if i, err := n.Int64(); err == nil {
 		return i
+	}
+	if !strings.ContainsAny(string(n), ".eE") {
+		return n
 	}
 	if f, err := n.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 		return f
