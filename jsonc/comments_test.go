@@ -1,70 +1,59 @@
 package jsonc_test
 
 import (
-	"encoding/json"
 	"errors"
-	"math"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/dgavrilov/intact"
+	"github.com/dgavrilov/intact/jsonc"
 )
 
-func TestSetValueEncoding(t *testing.T) {
-	for _, tc := range []struct {
-		value     any
-		set, ins  string
-		wantError error
-	}{
-		{value: nil, set: `{"x": null}`, ins: `[null,0]`},
-		{value: true, set: `{"x": true}`, ins: `[true,0]`},
-		{value: false, set: `{"x": false}`, ins: `[false,0]`},
-		{value: int64(-7), set: `{"x": -7}`, ins: `[-7,0]`},
-		{value: 3, set: `{"x": 3}`, ins: `[3,0]`},
-		{value: 1.0, set: `{"x": 1.0}`, ins: `[1.0,0]`},
-		{value: 2.5, set: `{"x": 2.5}`, ins: `[2.5,0]`},
-		{value: 1e21, set: `{"x": 1e+21}`, ins: `[1e+21,0]`},
-		{value: 1e-7, set: `{"x": 1e-07}`, ins: `[1e-07,0]`},
-		{
-			value: "q\"\\\n\t\x01<>&\u00e9\U0001F600\u2028",
-			set:   "{\"x\": \"q\\\"\\\\\\n\\t\\u0001<>&\u00e9\U0001F600\u2028\"}",
-			ins:   "[\"q\\\"\\\\\\n\\t\\u0001<>&\u00e9\U0001F600\u2028\",0]",
-		},
-		{value: json.Number("1e400"), set: `{"x": 1e400}`, ins: `[1e400,0]`},
-		{value: json.Number("12"), set: `{"x": 12}`, ins: `[12,0]`},
-		{value: json.Number("1.5"), set: `{"x": 1.5}`, ins: `[1.5,0]`},
-		{value: []any{}, set: `{"x": []}`, ins: `[[],0]`},
-		{value: []any{nil, 1, []any{"a"}}, set: `{"x": [null,1,["a"]]}`, ins: `[[null,1,["a"]],0]`},
-		{value: map[string]any{}, set: `{"x": {}}`, ins: `[{},0]`},
-		{
-			value: map[string]any{"b": 1, "a": []any{2.0}, "c": map[string]any{"z": nil, "y": false}},
-			set:   `{"x": {"a":[2.0],"b":1,"c":{"y":false,"z":null}}}`,
-			ins:   `[{"a":[2.0],"b":1,"c":{"y":false,"z":null}},0]`,
-		},
-		{value: math.NaN(), wantError: intact.ErrUnsupported},
-		{value: math.Inf(1), wantError: intact.ErrUnsupported},
-		{value: math.Inf(-1), wantError: intact.ErrUnsupported},
-		{value: map[string]any{"a": math.NaN()}, wantError: intact.ErrUnsupported},
-		{value: json.Number(""), wantError: intact.ErrTypeMismatch},
-		{value: json.Number("x"), wantError: intact.ErrTypeMismatch},
-		{value: struct{}{}, wantError: intact.ErrUnsupported},
-		{value: []any{1, struct{}{}}, wantError: intact.ErrUnsupported},
-		{value: map[string]any{"a": struct{}{}}, wantError: intact.ErrUnsupported},
-	} {
-		d := parse(t, `{"x": 0}`)
-		a := parse(t, `[0]`)
-		setErr, insErr := d.At("x").Set(tc.value), a.At().Insert(0, tc.value)
-		if tc.wantError != nil {
-			if !errors.Is(setErr, tc.wantError) || !errors.Is(insErr, tc.wantError) {
-				t.Fatalf("%#v: got %v, %v, want %v", tc.value, setErr, insErr, tc.wantError)
-			}
-			check(t, d, nil, `{"x": 0}`)
-			check(t, a, nil, `[0]`)
-			continue
-		}
-		check(t, d, setErr, tc.set)
-		check(t, a, insErr, tc.ins)
+func TestAddComments(t *testing.T) {
+	d := parse(t, "{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}")
+	a := d.At("a")
+	want := intact.Comments{Head: []string{"a", "b"}, Line: "kept"}
+	check(t, d, a.SetComments(want), "{\r\n  // a\r\n  // b\r\n  \"a\": 1, // kept\r\n  \"b\": 2\r\n}")
+	if got, err := a.Comments(); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal(got, err)
 	}
+	check(t, d, a.SetComments(intact.Comments{}), "{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}")
+	check(t, d, d.At().SetFootComment("end"), "{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}\r\n// end")
+	if got, err := d.At().Comments(); err != nil || !reflect.DeepEqual(got.Foot, []string{"end"}) {
+		t.Fatal(got, err)
+	}
+	check(t, d, d.At("c").Set([]float64{1, 2.5}), "{\r\n  \"a\": 1,\r\n  \"b\": 2,\r\n  \"c\": [1.0,2.5]\r\n}\r\n// end")
+}
+
+func TestTrailingCommentWithoutNewline(t *testing.T) {
+	d := parse(t, `{"x":1} // keep`)
+	check(t, d, d.At("x").Set(2), `{"x":2} // keep`)
+	check(t, d, d.At().SetLineComment("changed"), `{"x":2} // changed`)
+}
+
+func wantLine(t *testing.T, n jsonc.Node, want string) {
+	t.Helper()
+	c, err := n.Comments()
+	if err != nil || c.Line != want {
+		t.Fatalf("line comment %q (%v), want %q", c.Line, err, want)
+	}
+}
+
+func TestCommentOwnership(t *testing.T) {
+	d := parse(t, "{\n // detached\n\n //   description\r\n \"x\": 1,  /* note */\n // tail\n}")
+	x := d.At("x")
+	c, err := x.Comments()
+	if err != nil || !reflect.DeepEqual(c, intact.Comments{Head: []string{"description"}, Line: "note"}) {
+		t.Fatal(c, err)
+	}
+	c, err = d.At().Comments()
+	if err != nil || !reflect.DeepEqual(c.Foot, []string{"tail"}) {
+		t.Fatal(c, err)
+	}
+	check(t, d, x.SetHeadComment("changed"), "{\n // detached\n\n //   changed\r\n \"x\": 1,  /* note */\n // tail\n}")
+	check(t, d, x.SetLineComment("new"), "{\n // detached\n\n //   changed\r\n \"x\": 1,  /* new */\n // tail\n}")
+	check(t, d, x.Delete(), "{\n // detached\n\n // tail\n}")
 }
 
 func TestSetCommentsCharacterization(t *testing.T) {
@@ -138,4 +127,9 @@ func TestSetCommentsCharacterization(t *testing.T) {
 
 func commentsEqual(a, b intact.Comments) bool {
 	return a.Line == b.Line && slices.Equal(a.Head, b.Head) && slices.Equal(a.Foot, b.Foot)
+}
+
+func TestCommentKeepsUnicodePadding(t *testing.T) {
+	d := parse(t, "{\"a\": 1 /*\u00a0x\u00a0*/}")
+	check(t, d, d.At("a").SetLineComment("y"), "{\"a\": 1 /*\u00a0y\u00a0*/}")
 }

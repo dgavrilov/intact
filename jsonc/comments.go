@@ -28,7 +28,7 @@ func (c comment) text(src []byte) string {
 	return string(bytes.TrimSpace(c.body(src)))
 }
 
-// Only scan gaps already validated by hujson. Commas and slashes in comment
+// Only scan gaps already validated by the parser. Commas and slashes in comment
 // text must never be treated as punctuation or the start of another comment.
 func nextComment(src []byte, start, end int) comment {
 	i := bytes.IndexByte(src[start:end], '/')

@@ -1,6 +1,8 @@
 package jsonc_test
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestEmptyContainerUsesDocumentIndent(t *testing.T) {
 	for name, tc := range map[string]struct{ src, want string }{
@@ -13,9 +15,4 @@ func TestEmptyContainerUsesDocumentIndent(t *testing.T) {
 			check(t, d, d.At("b").Append(1), tc.want)
 		})
 	}
-}
-
-func TestCommentKeepsUnicodePadding(t *testing.T) {
-	d := parse(t, "{\"a\": 1 /*\u00a0x\u00a0*/}")
-	check(t, d, d.At("a").SetLineComment("y"), "{\"a\": 1 /*\u00a0y\u00a0*/}")
 }
