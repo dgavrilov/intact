@@ -94,8 +94,8 @@ func (n Node) change(c Change) error {
 			return tx.failure
 		}
 	}
-	if e := n.apply(c); e != nil {
-		return n.d.tx.abort(fmt.Errorf("%s %v: %w", c.Op, n.path, e))
+	if err := n.apply(c); err != nil {
+		return n.d.tx.abort(fmt.Errorf("%s %v: %w", c.Op, n.path, err))
 	}
 	return nil
 }

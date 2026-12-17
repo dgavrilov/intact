@@ -31,6 +31,22 @@ func insert(src []byte, pos int, text, eol string) []byte {
 	}
 	return core.Splice(src, pos, pos, []byte(text))
 }
+
+// needsQuotes reports whether a bare value would read back differently: outer
+// blanks are trimmed, a leading quote starts a quoted value, and a comment
+// marker at the start or after a blank starts a comment.
+func needsQuotes(text string) bool {
+	if strings.Trim(text, " \t") != text || strings.ContainsAny(text[:min(1, len(text))], "\"'#;") {
+		return true
+	}
+	for _, marker := range []string{" ;", " #", "\t;", "\t#"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func render(val any, quote byte) (string, error) {
 	text, ok := val.(string)
 	if !ok {
@@ -39,7 +55,7 @@ func render(val any, quote byte) (string, error) {
 	if strings.ContainsAny(text, "\n\r\x00") {
 		return "", intact.ErrUnsupported
 	}
-	if quote == 0 && (strings.Trim(text, " \t") != text || strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") || strings.HasPrefix(text, "#") || strings.HasPrefix(text, ";") || strings.Contains(text, " ;") || strings.Contains(text, " #") || strings.Contains(text, "\t;") || strings.Contains(text, "\t#")) {
+	if quote == 0 && needsQuotes(text) {
 		quote = '"'
 	}
 	if quote == 0 {

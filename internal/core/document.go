@@ -173,7 +173,12 @@ func (d *Document) Edit(fn func(Node) error) error {
 	work := *d
 	work.tx = tx
 	d.active = tx
-	defer func() { d.active = nil; tx.closed = true; work.revision = revision{}; work.original = nil }()
+	defer func() {
+		d.active = nil
+		tx.closed = true
+		work.revision = revision{}
+		work.original = nil
+	}()
 	if err := fn(work.At()); err != nil {
 		return err
 	}

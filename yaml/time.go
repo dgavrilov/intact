@@ -27,6 +27,7 @@ func offsetOf(text string) (int, bool) {
 	if m[1] == "" {
 		return 0, true
 	}
+	// The pattern admits only digits. Missing minutes are an empty group and read as 0.
 	hours, _ := strconv.Atoi(m[2])
 	minutes, _ := strconv.Atoi(m[3])
 	offset := (hours*60 + minutes) * 60

@@ -88,8 +88,8 @@ func (n Node) Exists() bool { _, _, err := n.resolve(); return err == nil }
 
 // Kind returns Missing for unresolved paths.
 func (n Node) Kind() intact.Kind {
-	_, x, e := n.resolve()
-	if e != nil {
+	_, x, err := n.resolve()
+	if err != nil {
 		return intact.Missing
 	}
 	return x.Kind
@@ -97,9 +97,9 @@ func (n Node) Kind() intact.Kind {
 
 func typed[T any](n Node, kind intact.Kind) (T, error) {
 	var zero T
-	x, e := n.read()
-	if e != nil {
-		return zero, e
+	x, err := n.read()
+	if err != nil {
+		return zero, err
 	}
 	if _, overflow := x.Scalar.(json.Number); overflow && x.Kind == kind {
 		return zero, fmt.Errorf("read %v: %w", n.path, intact.ErrOutOfRange)
@@ -143,34 +143,34 @@ func value(x *Item) any {
 
 // Value returns an independent native value, slice or map.
 func (n Node) Value() (any, error) {
-	x, e := n.read()
-	if e != nil {
-		return nil, e
+	x, err := n.read()
+	if err != nil {
+		return nil, err
 	}
 	return value(x), nil
 }
 
 // Decode projects the selected value using JSON field tags and decoding rules.
 func (n Node) Decode(dst any) error {
-	v, e := n.Value()
-	if e != nil {
-		return e
+	v, err := n.Value()
+	if err != nil {
+		return err
 	}
-	b, e := json.Marshal(v)
-	if e != nil {
-		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrUnsupported, e)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrUnsupported, err)
 	}
-	if e = json.Unmarshal(b, dst); e != nil {
-		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrTypeMismatch, e)
+	if err = json.Unmarshal(b, dst); err != nil {
+		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrTypeMismatch, err)
 	}
 	return nil
 }
 
 // Raw returns an independent UTF-8 token. Discontiguous values have no token.
 func (n Node) Raw() ([]byte, error) {
-	x, e := n.read()
-	if e != nil {
-		return nil, e
+	x, err := n.read()
+	if err != nil {
+		return nil, err
 	}
 	if x.Start < 0 || x.End < x.Start || x.End > len(n.d.text) {
 		return nil, fmt.Errorf("raw %v: %w: value is not one token", n.path, intact.ErrUnsupported)
@@ -180,9 +180,9 @@ func (n Node) Raw() ([]byte, error) {
 
 // Len counts entries in an object or array.
 func (n Node) Len() (int, error) {
-	x, e := n.read()
-	if e != nil {
-		return 0, e
+	x, err := n.read()
+	if err != nil {
+		return 0, err
 	}
 	if x.Kind != intact.Object && x.Kind != intact.Array {
 		return 0, fmt.Errorf("len %v: %w", n.path, intact.ErrTypeMismatch)
@@ -193,8 +193,8 @@ func (n Node) Len() (int, error) {
 // Members yields keys and paths in source order. Other node kinds yield nothing.
 func (n Node) Members() iter.Seq2[string, Node] {
 	return func(yield func(string, Node) bool) {
-		_, x, e := n.resolve()
-		if e != nil || x.Kind != intact.Object {
+		_, x, err := n.resolve()
+		if err != nil || x.Kind != intact.Object {
 			return
 		}
 		for _, k := range x.Keys {
@@ -208,8 +208,8 @@ func (n Node) Members() iter.Seq2[string, Node] {
 // Elements yields array indexes and paths in ascending order.
 func (n Node) Elements() iter.Seq2[int, Node] {
 	return func(yield func(int, Node) bool) {
-		_, x, e := n.resolve()
-		if e != nil || x.Kind != intact.Array {
+		_, x, err := n.resolve()
+		if err != nil || x.Kind != intact.Array {
 			return
 		}
 		for i := range x.Children {
@@ -222,13 +222,13 @@ func (n Node) Elements() iter.Seq2[int, Node] {
 
 // Comments returns independent comment bodies without their syntax markers.
 func (n Node) Comments() (intact.Comments, error) {
-	x, e := n.read()
-	if e != nil {
-		return intact.Comments{}, e
+	x, err := n.read()
+	if err != nil {
+		return intact.Comments{}, err
 	}
-	c, e := n.d.backend.Comments(n.d.text, n.d.root, n.path, x)
-	if e != nil {
-		return intact.Comments{}, classify("comments", e)
+	c, err := n.d.backend.Comments(n.d.text, n.d.root, n.path, x)
+	if err != nil {
+		return intact.Comments{}, classify("comments", err)
 	}
 	c.Head = slices.Clone(c.Head)
 	c.Foot = slices.Clone(c.Foot)
