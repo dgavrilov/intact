@@ -12,6 +12,7 @@ import (
 const (
 	maxStreamDepth = 256
 	maxStreamNodes = 100_000
+	maxStreamBytes = 64 << 20
 )
 
 type streamReader struct {
@@ -33,7 +34,7 @@ func readStream(src []byte) (*core.Item, error) {
 	if bytes.IndexByte(src, 0) >= 0 {
 		return nil, fmt.Errorf("NUL in YAML source")
 	}
-	if len(src) > 64<<20 {
+	if len(src) > maxStreamBytes {
 		return nil, fmt.Errorf("%w: YAML stream too large", intact.ErrUnsupported)
 	}
 	r := streamReader{parser: parser.NewParser(), src: src, remaining: maxStreamNodes}

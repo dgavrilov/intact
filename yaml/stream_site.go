@@ -28,12 +28,19 @@ func siteOf(item *core.Item) streamSite {
 }
 
 func throughAlias(root *core.Item, path []any) bool {
-	if len(path) < 2 || !siteOf(root).hasAnchors {
+	if !siteOf(root).hasAnchors {
 		return false
 	}
+	_, crossed := walkPath(root, path, false)
+	return crossed
+}
+
+// walkPath follows path from root. It reports true when the path goes into an
+// alias, or with pinned, into an anchored node that an alias shares.
+func walkPath(root *core.Item, path []any, pinned bool) (*core.Item, bool) {
 	for _, part := range path {
-		if site, ok := root.Meta.(*streamSite); ok && site.alias != nil {
-			return true
+		if site, _ := root.Meta.(*streamSite); site != nil && (site.alias != nil || pinned && site.pinned) {
+			return root, true
 		}
 		switch k := part.(type) {
 		case string:
@@ -42,7 +49,7 @@ func throughAlias(root *core.Item, path []any) bool {
 			root = root.Children[k]
 		}
 	}
-	return false
+	return root, false
 }
 
 func streamComments(src []byte, root *core.Item, path []any, item *core.Item) (intact.Comments, error) {

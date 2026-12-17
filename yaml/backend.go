@@ -10,19 +10,19 @@ import (
 	"github.com/dgavrilov/intact/internal/core"
 )
 
-type streamBackend struct{}
+type backend struct{}
 
-func (streamBackend) Parse(src []byte) (*core.Item, error) { return readStream(src) }
+func (backend) Parse(src []byte) (*core.Item, error) { return readStream(src) }
 
-func (streamBackend) Comments(src []byte, root *core.Item, path []any, item *core.Item) (intact.Comments, error) {
+func (backend) Comments(src []byte, root *core.Item, path []any, item *core.Item) (intact.Comments, error) {
 	return streamComments(src, root, path, item)
 }
 
-func (streamBackend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error) {
+func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error) {
 	if c.Op == core.OpComments {
 		return patchComments(src, root, c)
 	}
-	if _, err := wantTimes(c.Value); err != nil {
+	if err := checkTimes(c.Value); err != nil {
 		return nil, err
 	}
 	if root.Start < 0 {
@@ -67,19 +67,9 @@ func editable(root *core.Item, c core.Change) bool {
 	if c.Op == core.OpDelete && siteOf(c.Target).pinned {
 		return false
 	}
-	for _, part := range path {
-		if site := siteOf(root); site.alias != nil || site.pinned {
-			return false
-		}
-		switch k := part.(type) {
-		case string:
-			root = root.Children[slices.Index(root.Keys, k)]
-		case int:
-			root = root.Children[k]
-		}
-	}
-	site := siteOf(root)
-	return site.alias == nil && !site.pinned
+	end, crossed := walkPath(root, path, true)
+	site := siteOf(end)
+	return !crossed && site.alias == nil && !site.pinned
 }
 
 func createDocument(src []byte, c core.Change) ([]byte, error) {
@@ -96,7 +86,7 @@ func createDocument(src []byte, c core.Change) ([]byte, error) {
 		return appendYAML(out, c.Value, 0)
 	}
 	out = appendString(out, c.Path[0].(string), 0)
-	return appendBlockYAML(append(out, ':'), c.Value, []byte("  "), eol)
+	return appendBlockYAML(append(out, ':'), c.Value, []byte("  "), eol, defaultStep)
 }
 
 func quoteStyle(raw []byte) byte {
@@ -108,21 +98,13 @@ func quoteStyle(raw []byte) byte {
 
 func replaceValue(src []byte, target *core.Item, value any) ([]byte, error) {
 	site := siteOf(target)
-	from, to := site.token, target.End
 	if !site.flow && len(target.Children) > 0 {
-		first := target.Children[0]
-		from = siteOf(first).entry
-		to = breakStart(src, to)
-		if isNonemptyCollection(value) {
-			return replaceCollection(src, first, to, value)
-		}
+		return replaceBlockCollection(src, target, value)
 	}
+	from, to := site.token, target.End
 	raw := src[from:to]
-	blockScalar := len(raw) != 0 && (raw[0] == '|' || raw[0] == '>')
-	if blockScalar {
-		if text, ok := value.(string); ok && !strings.ContainsFunc(text, blockEscape) {
-			return replaceBlockScalar(src, site, to, text)
-		}
+	if len(raw) != 0 && (raw[0] == '|' || raw[0] == '>') {
+		return replaceBlockScalar(src, target, to, value)
 	}
 	var prefix []byte
 	if from == to && from > 0 && !bytes.ContainsAny(src[from-1:from], " \r\n\t") {
@@ -132,13 +114,10 @@ func replaceValue(src []byte, target *core.Item, value any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if blockScalar {
-		if len(site.line) != 0 {
-			span := site.line[0]
-			out = append(out, ' ')
-			out = append(out, src[span.Start:span.End]...)
-		}
-		to = breakStart(src, to)
+	if from == to && to < len(src) && to == lineStart(src, to) {
+		// An empty document value lies at the start of the next line, which
+		// can hold a document marker.
+		out = append(out, localBreak(src, to)...)
 	}
 	return core.Splice(src, from, to, out), nil
 }
@@ -155,15 +134,32 @@ func encodeReplacement(dst []byte, value any, style byte, tagged bool) ([]byte, 
 	return appendYAML(dst, value, style)
 }
 
-func replaceCollection(src []byte, first *core.Item, to int, value any) ([]byte, error) {
-	from := siteOf(first).entry
-	eol := localBreak(src, from)
+// replaceBlockCollection replaces the entries together with their comments.
+// The comments of the collection itself stay.
+func replaceBlockCollection(src []byte, target *core.Item, value any) ([]byte, error) {
+	first, last := target.Children[0], target.Children[len(target.Children)-1]
+	from, to := first.From, breakStart(src, last.To)
+	if first.To <= first.From || last.To <= last.From {
+		from, to = siteOf(first).entry, breakStart(src, target.End)
+	}
 	indent := blockIndentation(src, first)
-	block, err := appendBlockYAML(nil, value, indent, eol)
+	eol := localBreak(src, from)
+	skip := len(eol) + len(indent)
+	if from == lineStart(src, from) {
+		skip = len(eol)
+	}
+	var out []byte
+	var err error
+	if isNonemptyCollection(value) {
+		out, err = appendBlockYAML(nil, value, indent, eol, indentStep(src, target))
+	} else {
+		out = append(slices.Clip(eol), indent...)
+		out, err = encodeReplacement(out, value, 0, siteOf(target).tagged)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return core.Splice(src, from, to, block[len(eol)+len(indent):]), nil
+	return core.Splice(src, from, to, out[skip:]), nil
 }
 
 func isNonemptyCollection(value any) bool {
@@ -180,48 +176,165 @@ func blockEscape(r rune) bool {
 	return r != '\n' && needsEscape(r)
 }
 
-func replaceBlockScalar(src []byte, site streamSite, end int, text string) ([]byte, error) {
+// replaceBlockScalar keeps the block style when it can hold the value.
+// Otherwise the value becomes a flow scalar and keeps the header comment.
+func replaceBlockScalar(src []byte, target *core.Item, end int, value any) ([]byte, error) {
+	site := siteOf(target)
 	headerEnd := lineEnd(src, site.token)
-	body := afterLine(src, headerEnd)
-	eol := localBreak(src, site.token)
-	indent := src[body:body]
-	for pos := body; pos < end; {
-		stop := lineEnd(src, pos)
-		line := src[pos:stop]
-		if trimmed := bytes.TrimLeft(line, " "); len(trimmed) > 0 {
-			indent = line[:len(line)-len(trimmed)]
-			break
-		}
-		pos = afterLine(src, stop)
-	}
-	if len(indent) == 0 {
-		indent = append(bytes.Repeat([]byte{' '}, site.entry-lineStart(src, site.entry)), ' ', ' ')
-	}
-	header := src[site.token:headerEnd]
-	marker := header[0]
-	if marker == '>' && strings.Contains(strings.TrimRight(text, "\n"), "\n") {
-		marker = '|'
-	}
-	out := []byte{marker}
-	suffix := bytes.TrimLeft(header[1:], "123456789-+")
-	for _, b := range header[1 : len(header)-len(suffix)] {
-		if b >= '1' && b <= '9' {
-			out = append(out, b)
+	header := readBlockHeader(src[site.token:headerEnd])
+	to := breakStart(src, end)
+	if text, ok := value.(string); ok {
+		if out, ok := header.rewrite(src, target, headerEnd, end, text); ok {
+			return core.Splice(src, site.token, to, out), nil
 		}
 	}
+	out, err := encodeReplacement(nil, value, 0, site.tagged)
+	if err != nil {
+		return nil, err
+	}
+	return core.Splice(src, site.token, to, append(out, header.suffix...)), nil
+}
+
+// blockHeader holds the indicators of a block scalar header. The suffix holds
+// the spaces and the comment after them.
+type blockHeader struct {
+	suffix               []byte
+	marker, digit, chomp byte
+	chompFirst           bool
+}
+
+func readBlockHeader(header []byte) blockHeader {
+	h := blockHeader{marker: header[0]}
+	for i := 1; i < len(header); i++ {
+		switch b := header[i]; {
+		case b >= '1' && b <= '9':
+			h.digit, h.chompFirst = b, h.chomp != 0
+		case b == '-' || b == '+':
+			h.chomp = b
+		default:
+			h.suffix = header[i:]
+			return h
+		}
+	}
+	return h
+}
+
+// rewrite encodes text as the block scalar of h. It reports false when the
+// block style cannot hold text.
+func (h blockHeader) rewrite(src []byte, target *core.Item, headerEnd, end int, text string) ([]byte, bool) {
+	hasBreak := breakStart(src, end) != end || afterLine(src, end) != end
+	if strings.ContainsFunc(text, blockEscape) || !hasBreak && strings.HasSuffix(text, "\n") {
+		return nil, false
+	}
+	site := siteOf(target)
+	parent := site.entry - lineStart(src, site.entry)
+	indent, ok := h.contentIndent(src, afterLine(src, headerEnd), end, target.Scalar, parent)
+	if !ok {
+		return nil, false
+	}
+	digit := h.digit
+	if digit == 0 && leadingSpace(text) {
+		step := indent - parent
+		if step < 1 || step > 9 {
+			return nil, false
+		}
+		digit = byte('0' + step)
+	}
+	out := make([]byte, 0, len(h.suffix)+len(text)+8)
+	out = h.appendIndicators(append(out, h.marker), digit, chompOf(text, h.chomp))
+	out = append(out, h.suffix...)
+	return h.appendLines(out, text, indent, localBreak(src, site.token)), true
+}
+
+// contentIndent finds the indentation of the content. With an indentation
+// indicator, the first content line can start with spaces of the value.
+func (h blockHeader) contentIndent(src []byte, body, end int, old any, parent int) (int, bool) {
+	for pos := body; pos < end; pos = afterLine(src, lineEnd(src, pos)) {
+		line := src[pos:lineEnd(src, pos)]
+		trimmed := bytes.TrimLeft(line, " ")
+		if len(trimmed) == 0 {
+			continue
+		}
+		spaces := len(line) - len(trimmed)
+		if h.digit == 0 {
+			return spaces, true
+		}
+		text, ok := old.(string)
+		return spaces - firstIndent(text), ok
+	}
+	if h.digit != 0 {
+		return parent + int(h.digit-'0'), true
+	}
+	return parent + 2, true
+}
+
+// firstIndent counts the leading spaces of the first line that has other characters.
+func firstIndent(text string) int {
+	for line := range strings.SplitSeq(text, "\n") {
+		if trimmed := strings.TrimLeft(line, " "); trimmed != "" {
+			return len(line) - len(trimmed)
+		}
+	}
+	return 0
+}
+
+// leadingSpace reports whether automatic indentation detection would take
+// leading spaces of text for indentation.
+func leadingSpace(text string) bool {
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(line, " ") {
+			return true
+		}
+		if line != "" {
+			return false
+		}
+	}
+	return false
+}
+
+func chompOf(text string, old byte) byte {
 	switch {
 	case !strings.HasSuffix(text, "\n"):
-		out = append(out, '-')
-	case strings.HasSuffix(text, "\n\n") || text == "\n" || bytes.Contains(header[:len(header)-len(suffix)], []byte("+")):
-		out = append(out, '+')
+		return '-'
+	case strings.HasSuffix(text, "\n\n") || text == "\n" || old == '+':
+		return '+'
 	}
-	out = append(out, suffix...)
+	return 0
+}
+
+func (h blockHeader) appendIndicators(out []byte, digit, chomp byte) []byte {
+	if h.chompFirst && chomp != 0 {
+		out = append(out, chomp)
+		chomp = 0
+	}
+	if digit != 0 {
+		out = append(out, digit)
+	}
+	if chomp != 0 {
+		out = append(out, chomp)
+	}
+	return out
+}
+
+// appendLines writes the content lines. In a folded scalar, a single line
+// break between two lines that do not start with a blank reads as a space,
+// so such lines get one more empty line between them.
+func (h blockHeader) appendLines(out []byte, text string, indent int, eol []byte) []byte {
+	folds := false
 	for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
 		out = append(out, eol...)
-		if line != "" {
-			out = append(out, indent...)
-			out = append(out, line...)
+		if line == "" {
+			continue
 		}
+		normal := line[0] != ' ' && line[0] != '\t'
+		if h.marker == '>' && normal && folds {
+			out = append(out, eol...)
+		}
+		folds = normal
+		for range indent {
+			out = append(out, ' ')
+		}
+		out = append(out, line...)
 	}
-	return core.Splice(src, site.token, breakStart(src, end), out), nil
+	return out
 }

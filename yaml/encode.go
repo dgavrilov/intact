@@ -144,20 +144,22 @@ func plainSyntax(s string) bool {
 
 // appendBlockYAML starts immediately after a mapping colon or sequence dash.
 // The caller owns the final line ending, including its possible absence.
-func appendBlockYAML(dst []byte, value any, indent, eol []byte) ([]byte, error) {
-	layout := blockLayout{indent: indent, eol: eol}
+// Each nested level adds step spaces to indent.
+func appendBlockYAML(dst []byte, value any, indent, eol []byte, step int) ([]byte, error) {
+	layout := blockLayout{indent: indent, eol: eol, step: step}
 	return layout.appendValue(dst, value, 0)
 }
 
 type blockLayout struct {
 	indent, eol []byte
+	step        int
 }
 
 func (l blockLayout) line(dst []byte, depth int) []byte {
 	dst = append(dst, l.eol...)
 	dst = append(dst, l.indent...)
-	for range depth {
-		dst = append(dst, ' ', ' ')
+	for range depth * l.step {
+		dst = append(dst, ' ')
 	}
 	return dst
 }

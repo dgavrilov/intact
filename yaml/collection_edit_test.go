@@ -73,7 +73,7 @@ func TestCollectionEdits(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			d, err := core.Parse(streamBackend{}, []byte(tc.src))
+			d, err := core.Parse(backend{}, []byte(tc.src))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestCollectionEdits(t *testing.T) {
 
 func TestImplicitFlowMappingCannotGrowIntoSequence(t *testing.T) {
 	t.Parallel()
-	d, err := core.Parse(streamBackend{}, []byte("[a: {b: 1}, c]"))
+	d, err := core.Parse(backend{}, []byte("[a: {b: 1}, c]"))
 	if err != nil {
 		t.Fatal(err)
 	}

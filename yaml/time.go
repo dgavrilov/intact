@@ -37,15 +37,10 @@ type instant struct {
 	nanos   int
 }
 
-type stamp struct {
-	text   string
-	offset int
-}
-
-// wantTimes collects the text of each timestamp in v by its instant.
-// YAML cannot write an offset with seconds. One instant can have one offset only.
-func wantTimes(v any) (map[instant]stamp, error) {
-	var want map[instant]stamp
+// checkTimes rejects timestamps in v that YAML cannot write. YAML cannot
+// write an offset with seconds, and one instant can have one offset only.
+func checkTimes(v any) error {
+	var offsets map[instant]int
 	var walk func(any) error
 	walk = func(v any) error {
 		switch x := v.(type) {
@@ -62,28 +57,25 @@ func wantTimes(v any) (map[instant]stamp, error) {
 				}
 			}
 		case time.Time:
-			if want == nil {
-				want = make(map[instant]stamp)
+			if offsets == nil {
+				offsets = make(map[instant]int)
 			}
-			return addTime(want, x)
+			return addTime(offsets, x)
 		}
 		return nil
 	}
-	// Go does not fix the order of reading want and calling walk in one return.
-	err := walk(v)
-	return want, err
+	return walk(v)
 }
 
-func addTime(want map[instant]stamp, t time.Time) error {
+func addTime(offsets map[instant]int, t time.Time) error {
 	_, offset := t.Zone()
-	text := t.Format(time.RFC3339Nano)
-	if got, ok := offsetOf(text); !ok || got != offset {
-		return fmt.Errorf("%w: YAML timestamp %s", intact.ErrUnsupported, text)
+	if got, ok := offsetOf(t.Format(time.RFC3339Nano)); !ok || got != offset {
+		return fmt.Errorf("%w: YAML timestamp %s", intact.ErrUnsupported, t.Format(time.RFC3339Nano))
 	}
 	key := instant{t.Unix(), t.Nanosecond()}
-	if old, ok := want[key]; ok && old.offset != offset {
+	if old, ok := offsets[key]; ok && old != offset {
 		return fmt.Errorf("%w: one instant with two offsets", intact.ErrUnsupported)
 	}
-	want[key] = stamp{text, offset}
+	offsets[key] = offset
 	return nil
 }

@@ -85,7 +85,7 @@ func TestAppendYAMLCollections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	block, err := appendBlockYAML([]byte("key:"), value, []byte("  "), []byte("\r\n"))
+	block, err := appendBlockYAML([]byte("key:"), value, []byte("  "), []byte("\r\n"), defaultStep)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -96,7 +96,11 @@ func FuzzTOML(f *testing.F) {
 }
 
 func FuzzYAML(f *testing.F) {
-	for _, s := range []string{"", "a: 1 # c\n", "# h\na:\n  - x\n  - {b: 2}\n# f\n", "t: 2026-01-02T03:04:05+03:00\n---\nb: 1\n"} {
+	for _, s := range []string{
+		"", "a: 1 # c\n", "# h\na:\n  - x\n  - {b: 2}\n# f\n", "t: 2026-01-02T03:04:05+03:00\n---\nb: 1\n",
+		"---\r\n---\nключ: 𐐀 # текст\r\n", "a: &x #\n  # между\r\n  b: 1\nc: *x\n",
+		"a: [1, # один\r\n  2] #\n", "a: |-2 # текст\r\n    old\r\n", "a: >-\n  x\n\n  y\n",
+	} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, src []byte) { fuzzDocument(t, yaml.Parse, src) })
