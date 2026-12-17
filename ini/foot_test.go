@@ -14,6 +14,29 @@ func footOf(t *testing.T, d *ini.Document, path ...any) []string {
 	return c.Foot
 }
 
+func TestDetachedTrailingComments(t *testing.T) {
+	for _, tc := range []struct{ name, src, want string }{
+		{"one block", "[a]\nx=1\n[s]\nport=8080\n\n; note\n", "[a]\nx=1\n\n; note\n"},
+		{"two blocks", "[a]\nx=1\n[s]\nport=8080\n\n; one\n\n; two", "[a]\nx=1\n\n; one\n\n; two"},
+		{"attached foot", "[a]\nx=1\n[s]\nport=8080\n; foot\n\n; note\n", "[a]\nx=1\n\n; note\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := parse(t, tc.src)
+			if f := footOf(t, d, "s"); tc.name != "attached foot" && len(f) != 0 {
+				t.Fatalf("detached block owned as foot %q", f)
+			}
+			must(t, d.At("s").Delete())
+			exact(t, d, tc.want)
+		})
+	}
+}
+
+func TestFootBeforeDetachedComment(t *testing.T) {
+	d := parse(t, "[s]\nx=1\n\n; note")
+	must(t, d.At("s").SetFootComment("g"))
+	exact(t, d, "[s]\nx=1\n; g\n\n; note")
+}
+
 func TestDetachedRootComment(t *testing.T) {
 	d := parse(t, "; header\n\n[s]\nx=1\n")
 	if f := footOf(t, d); len(f) != 0 {

@@ -85,7 +85,7 @@ func TestReplaceSection(t *testing.T) {
 func TestFoot(t *testing.T) {
 	d := parse(t, "[a]\nx=1\n\n# end")
 	must(t, d.At("a").SetFootComment("final"))
-	exact(t, d, "[a]\nx=1\n\n# final")
+	exact(t, d, "[a]\nx=1\n; final\n\n# end")
 }
 func TestSection(t *testing.T) {
 	d := parse(t, "x=1\r\n\r\n; settings\r\n[app]\r\n  a : b\r\n\r\n[next]\r\ny=2")

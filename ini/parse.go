@@ -158,10 +158,23 @@ func (backend) Parse(b []byte) (*core.Item, error) {
 			return nil, fmt.Errorf("line %d: %w", num, err)
 		}
 	}
-	if len(p.pending) > 0 {
+	// A keyless root without sections has its foot at the end of the source.
+	if p.section == root && len(root.Keys) == 0 {
+		layoutOf(root).foot = p.pending
+	}
+	p.closeBlock()
+	return root, nil
+}
+
+// A comment block directly after the last key of a container is its foot.
+// A block after a blank line is detached and stays with no owner.
+// A root without keys has no such position.
+func (p *parser) closeBlock() {
+	owner := p.section != p.root || len(p.root.Keys) > 0
+	if owner && len(p.pending) > 0 && p.pending[0].start == layoutOf(p.section).last {
 		layoutOf(p.section).foot = p.pending
 	}
-	return root, nil
+	p.pending = nil
 }
 
 func (p *parser) line(r row) error {
@@ -170,13 +183,7 @@ func (p *parser) line(r row) error {
 	}
 	first := skip(p.b, r.start, r.end)
 	if first == r.end {
-		// A comment block after the last key and before a blank line is the foot.
-		// A root without keys has no such position.
-		owner := p.section != p.root || len(p.root.Keys) > 0
-		if owner && len(p.pending) > 0 && p.pending[0].start == layoutOf(p.section).last {
-			layoutOf(p.section).foot = p.pending
-		}
-		p.pending = nil
+		p.closeBlock()
 		return nil
 	}
 	if marker(p.b[first]) {
