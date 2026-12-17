@@ -198,3 +198,52 @@ func TestInvalidOrUnrepresentable(t *testing.T) {
 		})
 	}
 }
+
+func TestEditKeepsNeighbours(t *testing.T) {
+	t.Parallel()
+	const src = "# a head\na: 1 # a line\n# b head\nb:\n  - x # x line\n  # y head\n  - y\n  # b foot\n" +
+		"c: {k: v, l: w} # c line\n"
+	want := map[string]intact.Comments{
+		"a": {Head: []string{"a head"}, Line: "a line"},
+		"b": {Head: []string{"b head"}, Foot: []string{"b foot"}},
+		"c": {Line: "c line"},
+	}
+	raw := map[string]string{"a": "1", "b": "- x # x line\n  # y head\n  - y", "c": "{k: v, l: w}"}
+	for name, edit := range map[string]struct {
+		run    func(*yaml.Document) error
+		target string
+	}{
+		"set":         {func(d *yaml.Document) error { return d.At("a").Set(2) }, "a"},
+		"delete":      {func(d *yaml.Document) error { return d.At("a").Delete() }, "a"},
+		"set map":     {func(d *yaml.Document) error { return d.At("c").Set(map[string]any{"m": 1}) }, "c"},
+		"delete item": {func(d *yaml.Document) error { return d.At("b", 0).Delete() }, "b"},
+		"insert item": {func(d *yaml.Document) error { return d.At("b").Insert(1, "z") }, "b"},
+		"append":      {func(d *yaml.Document) error { return d.At("b").Append("z") }, "b"},
+		"flow key":    {func(d *yaml.Document) error { return d.At("c", "k").Delete() }, "c"},
+		"new key":     {func(d *yaml.Document) error { return d.At("d").Set(4) }, ""},
+		"rename":      {func(d *yaml.Document) error { return d.At("a").Rename("z") }, "a"},
+		"comment":     {func(d *yaml.Document) error { return d.At("b", 1).SetLineComment("y line") }, "b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := parse(t, src)
+			must(t, edit.run(d))
+			for key, comments := range want {
+				if key == edit.target {
+					continue
+				}
+				got, err := d.At(key).Comments()
+				must(t, err)
+				if got.Line != comments.Line || !slices.Equal(got.Head, comments.Head) ||
+					!slices.Equal(got.Foot, comments.Foot) {
+					t.Fatalf("%s: got %+v, want %+v", key, got, comments)
+				}
+				r, err := d.At(key).Raw()
+				must(t, err)
+				if string(r) != raw[key] {
+					t.Fatalf("%s: got %q, want %q", key, r, raw[key])
+				}
+			}
+		})
+	}
+}

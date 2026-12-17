@@ -21,6 +21,7 @@ type layout struct {
 	row      span // assignment, array element or explicit header, excluding trivia
 	previous int  // end of preceding token, or of the last expression for the root
 	comma    int  // following comma, or zero
+	index    int  // position of an explicit header among all headers
 	owner    *core.Item
 	entries  []*core.Item // assignments in physical order (including dotted ones)
 }
@@ -79,6 +80,7 @@ func (backend) Parse(src []byte) (*core.Item, error) {
 	var p ast.Parser
 	p.Reset(src)
 	var previous int
+	var headers []*core.Item
 	for p.NextExpression() {
 		expr := p.Expression()
 		if expr.Kind == ast.KeyValue {
@@ -91,6 +93,8 @@ func (backend) Parse(src []byte) (*core.Item, error) {
 		}
 		table, value, end := bind(root, values, expr)
 		current, data = table, value.(map[string]any)
+		info(current).index = len(headers)
+		headers = append(headers, current)
 		width := 1
 		if expr.Kind == ast.ArrayTable {
 			width = 2
@@ -103,6 +107,7 @@ func (backend) Parse(src []byte) (*core.Item, error) {
 		return nil, fmt.Errorf("TOML: %w", err)
 	}
 	info(root).previous = previous
+	s.tables(root, root, nil, headers)
 	return root, nil
 }
 

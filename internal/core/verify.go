@@ -29,9 +29,17 @@ func sameComments(a, b intact.Comments) bool {
 	return a.Line == b.Line && slices.Equal(a.Head, b.Head) && slices.Equal(a.Foot, b.Foot)
 }
 
-// verify checks the whole tree against old with c applied. Object key order is not compared.
-func (d *Document) verify(old *Item, c Change) bool {
-	if !sameValue(expect(old, c), value(d.root)) {
+// verify checks d against old with c applied: the values of the whole tree,
+// the bytes outside the footprint of c, and the comments and key order of the
+// untouched siblings.
+func (d *Document) verify(old *Document, c Change) bool {
+	if !sameValue(expect(old.root, c), value(d.root)) {
+		return false
+	}
+	if !keepsOutside(old.text, d.text, footprint(old.root, len(old.text), c)) {
+		return false
+	}
+	if !d.keepsSiblings(old, c) {
 		return false
 	}
 	if c.Op != OpComments {

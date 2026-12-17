@@ -163,7 +163,22 @@ func (backend) Parse(b []byte) (*core.Item, error) {
 		layoutOf(root).foot = p.pending
 	}
 	p.closeBlock()
+	root.From, root.To = 0, len(b)
+	setExtents(root)
 	return root, nil
+}
+
+// setExtents sets each entry from its head comment to the end of its last line,
+// with the foot of a section.
+func setExtents(x *core.Item) {
+	for _, child := range x.Children {
+		l := layoutOf(child)
+		child.From, child.To = l.first(), l.next
+		if child.Kind == intact.Object {
+			child.To = l.limit()
+			setExtents(child)
+		}
+	}
 }
 
 // A comment block directly after the last key of a container is its foot.

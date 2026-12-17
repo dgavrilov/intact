@@ -53,7 +53,7 @@ func (backend) Parse(src []byte) (*core.Item, error) {
 	if err != nil {
 		return nil, fmt.Errorf("YAML root: %w", err)
 	}
-	p := projection{remaining: yamldoc.DefaultLimits().Projection.Nodes}
+	p := projection{src: src, remaining: yamldoc.DefaultLimits().Projection.Nodes}
 	root, err := p.read(n)
 	if err != nil {
 		return nil, err
@@ -65,6 +65,7 @@ func (backend) Parse(src []byte) (*core.Item, error) {
 // Alias occurrences share immutable children, but each still counts towards the
 // size of Value's expanded tree. Only completed anchors may be referenced.
 type projection struct {
+	src       []byte
 	anchors   map[yamldoc.Span]anchor
 	pinned    map[yamldoc.Span]bool
 	remaining int
@@ -97,7 +98,7 @@ func (p *projection) read(n yamldoc.Node) (*core.Item, error) {
 	}
 	span := s.Location.Span
 	item := &core.Item{Start: span.Start, End: span.End}
-	if err := p.value(item, v, s.Location.Start.Line); err != nil {
+	if err := p.value(item, v, n, s); err != nil {
 		return nil, err
 	}
 	if s.Anchor != "" {
@@ -139,15 +140,15 @@ func (p *projection) target(n yamldoc.Node, s yamldoc.SyntaxInfo) (anchor, error
 	return a, nil
 }
 
-// value sets the kind and content of item from a decoded YAML value.
-func (p *projection) value(item *core.Item, v any, line int) error {
+// value sets the kind and content of item from the decoded YAML value of n.
+func (p *projection) value(item *core.Item, v any, n yamldoc.Node, s yamldoc.SyntaxInfo) error {
 	switch value := v.(type) {
 	case yamldoc.Mapping:
 		item.Kind = intact.Object
 		return p.mapping(item, value)
 	case yamldoc.Sequence:
 		item.Kind = intact.Array
-		return p.sequence(item, value)
+		return p.sequence(item, value, n, s.Style == yamldoc.StyleBlock)
 	case string:
 		item.Kind, item.Scalar = intact.String, value
 	case bool:
@@ -161,12 +162,12 @@ func (p *projection) value(item *core.Item, v any, line int) error {
 	case nil:
 		item.Kind = intact.Null
 	default:
-		return fmt.Errorf("%w: YAML type %T at line %d", intact.ErrUnsupported, v, line)
+		return fmt.Errorf("%w: YAML type %T at line %d", intact.ErrUnsupported, v, s.Location.Start.Line)
 	}
 	return nil
 }
 
-func (p *projection) sequence(item *core.Item, seq yamldoc.Sequence) error {
+func (p *projection) sequence(item *core.Item, seq yamldoc.Sequence, n yamldoc.Node, block bool) error {
 	children, err := seq.Items()
 	if err != nil {
 		return fmt.Errorf("YAML sequence: %w", err)
@@ -177,8 +178,29 @@ func (p *projection) sequence(item *core.Item, seq yamldoc.Sequence) error {
 		if err != nil {
 			return err
 		}
+		site, err := itemSite(p.src, n, block, i, child)
+		p.extent(item.Children[i], site, err)
 	}
 	return nil
+}
+
+// extent sets the entry extent of x from the comments that x and its children
+// own. When they are ambiguous, Comments fails too, and the extent stays
+// unknown. An alias shares the children of its anchor, which lie elsewhere.
+func (p *projection) extent(x *core.Item, site commentSite, err error) {
+	if err != nil {
+		return
+	}
+	inner := 0
+	if site.value.Kind != yamldoc.KindAlias {
+		for _, child := range x.Children {
+			if child.To <= child.From {
+				return // its comments can lie past the value
+			}
+			inner = max(inner, child.To)
+		}
+	}
+	x.From, x.To = site.extent(p.src, inner)
 }
 
 func (p *projection) addAnchor(span yamldoc.Span, item *core.Item, size int) {
@@ -217,6 +239,8 @@ func (p *projection) mapping(item *core.Item, m yamldoc.Mapping) error {
 		if err != nil {
 			return err
 		}
+		site, err := entrySite(p.src, entry, entry.Value)
+		p.extent(item.Children[i], site, err)
 	}
 	return nil
 }

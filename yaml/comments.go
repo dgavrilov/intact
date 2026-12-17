@@ -93,26 +93,90 @@ func editStream(src []byte, want intact.Comments) ([]byte, error) {
 }
 
 func locateComments(src []byte, s yamldoc.Snapshot, path []any) (commentSite, error) {
-	var site commentSite
 	n, err := selectNode(s, path)
 	if err != nil {
-		return site, err
+		return commentSite{}, err
 	}
+	if len(path) == 0 {
+		owned, ownErr := documentComments(s)
+		if ownErr != nil {
+			return commentSite{}, ownErr
+		}
+		return newSite(src, n, -1, owned, false)
+	}
+	last := len(path) - 1
+	parent, err := selectNode(s, path[:last])
+	if err != nil {
+		return commentSite{}, err
+	}
+	if index, ok := path[last].(int); ok {
+		info, syntaxErr := parent.Syntax()
+		if syntaxErr != nil {
+			return commentSite{}, wrap("syntax", syntaxErr)
+		}
+		return itemSite(src, parent, info.Style == yamldoc.StyleBlock, index, n)
+	}
+	entry, err := findEntry(parent, path[last].(string))
+	if err != nil {
+		return commentSite{}, err
+	}
+	return entrySite(src, entry, n)
+}
+
+// entrySite collects the comments of a mapping entry with value n.
+func entrySite(src []byte, entry yamldoc.Entry, n yamldoc.Node) (commentSite, error) {
+	key, err := entry.Key.Syntax()
+	if err != nil {
+		return commentSite{}, wrap("key syntax", err)
+	}
+	owned, err := entry.Comments()
+	if err != nil {
+		return commentSite{}, wrap("entry comments", err)
+	}
+	return newSite(src, n, key.Location.Span.Start, owned, true)
+}
+
+// itemSite collects the comments of the sequence item n at index. A block
+// item starts at its dash.
+func itemSite(src []byte, parent yamldoc.Node, block bool, index int, n yamldoc.Node) (commentSite, error) {
+	owned, err := parent.ItemComments(index)
+	if err != nil {
+		return commentSite{}, wrap("item comments", err)
+	}
+	if !block {
+		return newSite(src, n, -1, owned, true)
+	}
+	info, err := n.Syntax()
+	if err != nil {
+		return commentSite{}, wrap("syntax", err)
+	}
+	dash, err := dashPosition(src, info.Location.Span.Start, owned)
+	if err != nil {
+		return commentSite{}, err
+	}
+	return newSite(src, n, dash, owned, true)
+}
+
+// newSite collects the owned comments of value n and its tail. start is the
+// key or the sequence dash, or -1 for the value itself. A document root has
+// no head comments.
+func newSite(src []byte, n yamldoc.Node, start int, owned []yamldoc.Comment, hasHead bool) (commentSite, error) {
+	var site commentSite
+	var err error
 	site.value, err = n.Syntax()
 	if err != nil {
 		return site, wrap("syntax", err)
 	}
 	site.start = site.value.Location.Span.Start
-	owned, err := site.entryComments(src, s, path)
-	if err != nil {
-		return site, err
+	if start >= 0 {
+		site.start = start
 	}
 	for _, c := range owned {
 		loc, err := c.Location()
 		if err != nil {
 			return site, wrap("comment location", err)
 		}
-		if err := site.addOwned(src, loc.Span, len(path) != 0); err != nil {
+		if err := site.addOwned(src, loc.Span, hasHead); err != nil {
 			return site, err
 		}
 	}
@@ -122,6 +186,33 @@ func locateComments(src []byte, s yamldoc.Snapshot, path []any) (commentSite, er
 		}
 	}
 	return site, nil
+}
+
+// extent returns the bytes of the entry or item: its head comment, the key
+// or dash, the value with its line and foot comments, and the final line
+// break. On a line of its own it starts at the indentation. inner is the end
+// of the extents of its children, which can own comments after the value.
+func (site commentSite) extent(src []byte, inner int) (from, to int) {
+	from, to = site.start, max(site.start, site.value.Location.Span.End, inner)
+	if len(site.head) > 0 {
+		from = min(from, site.head[0].Start)
+	}
+	if site.line.End != 0 {
+		from, to = min(from, site.line.Start), max(to, site.line.End)
+	}
+	if len(site.foot) > 0 {
+		to = max(to, site.foot[len(site.foot)-1].End)
+	}
+	if prefix := bytes.TrimRight(src[:from], " \t"); len(prefix) > 0 && prefix[len(prefix)-1] == '?' {
+		from = len(prefix) - 1 // explicit key indicator
+	}
+	if start := lineStart(src, from); len(bytes.TrimSpace(src[start:from])) == 0 {
+		from = start
+	}
+	if end := lineEnd(src, to); lineStart(src, to) < to && len(bytes.TrimSpace(src[to:end])) == 0 {
+		to = afterLine(src, end)
+	}
+	return from, to
 }
 
 // addOwned records an owned comment as a head or an inline comment.
@@ -146,31 +237,6 @@ func (site *commentSite) addOwned(src []byte, span yamldoc.Span, hasHead bool) e
 	return nil
 }
 
-func (site *commentSite) entryComments(src []byte, s yamldoc.Snapshot, path []any) ([]yamldoc.Comment, error) {
-	if len(path) == 0 {
-		return documentComments(s)
-	}
-	last := len(path) - 1
-	parent, err := selectNode(s, path[:last])
-	if err != nil {
-		return nil, err
-	}
-	if index, ok := path[last].(int); ok {
-		return site.itemComments(src, parent, index)
-	}
-	entry, err := findEntry(parent, path[last].(string))
-	if err != nil {
-		return nil, err
-	}
-	key, err := entry.Key.Syntax()
-	if err != nil {
-		return nil, wrap("key syntax", err)
-	}
-	site.start = key.Location.Span.Start
-	comments, err := entry.Comments()
-	return comments, wrap("entry comments", err)
-}
-
 func documentComments(s yamldoc.Snapshot) ([]yamldoc.Comment, error) {
 	doc, err := s.Document(0)
 	if err != nil {
@@ -178,24 +244,6 @@ func documentComments(s yamldoc.Snapshot) ([]yamldoc.Comment, error) {
 	}
 	comments, err := doc.Comments()
 	return comments, wrap("document comments", err)
-}
-
-func (site *commentSite) itemComments(src []byte, parent yamldoc.Node, index int) ([]yamldoc.Comment, error) {
-	info, err := parent.Syntax()
-	if err != nil {
-		return nil, wrap("syntax", err)
-	}
-	comments, err := parent.ItemComments(index)
-	if err != nil {
-		return nil, wrap("item comments", err)
-	}
-	if info.Style == yamldoc.StyleBlock {
-		site.start, err = dashPosition(src, site.start, comments)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return comments, nil
 }
 
 // dashPosition finds the block sequence dash before the value at start.

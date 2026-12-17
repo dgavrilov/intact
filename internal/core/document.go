@@ -11,12 +11,18 @@ import (
 )
 
 // Item describes one immutable value. Mapping keys and children share indexes.
+//
+// Start and End hold the value token. From and To hold the whole entry: the
+// attached head comment, the key, the value and the same-line or foot comment,
+// with the final line break in line-based formats. Separators between entries
+// stay outside. To <= From marks an entry that is not one contiguous region.
 type Item struct {
 	Kind       intact.Kind
 	Scalar     any
 	Keys       []string
 	Children   []*Item
 	Start, End int
+	From, To   int
 	Meta       any
 }
 
@@ -177,7 +183,7 @@ func (d *Document) commit(c Change) error {
 		return fmt.Errorf("%w: edit output does not parse: %w", intact.ErrUnsupported, err)
 	}
 	candidate := Document{backend: d.backend, root: root, text: text}
-	if !candidate.verify(d.root, c) {
+	if !candidate.verify(d, c) {
 		return fmt.Errorf("%w: edit did not produce the requested result", intact.ErrUnsupported)
 	}
 	body, err := d.charset.encode(text)

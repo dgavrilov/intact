@@ -92,6 +92,16 @@ func headStart(src []byte, n *core.Item) int {
 	return n.Meta.(entry).start
 }
 
+// extent covers the head, line and foot comments of n and the position of a
+// new line comment. The comma stays outside unless a line comment follows it.
+func extent(src []byte, n *core.Item) (int, int) {
+	to := max(n.End, lineComment(src, n).end, linePos(src, n))
+	if foot := footComments(src, n); len(foot) > 0 {
+		to = max(to, foot[len(foot)-1].end)
+	}
+	return headStart(src, n), to
+}
+
 func footComments(src []byte, n *core.Item) []comment {
 	var foot []comment
 	collect := func(pos, end int) {
@@ -228,7 +238,7 @@ func (w *commentEdit) setLine(n *core.Item, line comment, value string) error {
 	if value == "" {
 		return nil
 	}
-	pos := w.linePos(n)
+	pos := linePos(w.src, n)
 	switch {
 	case bytes.HasPrefix(bytes.TrimLeft(w.src[pos:], " \t\r"), []byte("\n")):
 		w.write(pos, pos, " // "+value)
@@ -242,11 +252,11 @@ func (w *commentEdit) setLine(n *core.Item, line comment, value string) error {
 
 // linePos puts a new line comment after the comma only when the comma is on
 // the same line and the line ends after it.
-func (w *commentEdit) linePos(n *core.Item) int {
+func linePos(src []byte, n *core.Item) int {
 	e := n.Meta.(entry)
 	pos := max(n.End, e.comma+1)
-	if bytes.IndexByte(w.src[n.End:pos], '\n') >= 0 ||
-		(e.comma != 0 && !bytes.HasPrefix(bytes.TrimLeft(w.src[pos:], " \t\r"), []byte("\n"))) {
+	if bytes.IndexByte(src[n.End:pos], '\n') >= 0 ||
+		(e.comma != 0 && !bytes.HasPrefix(bytes.TrimLeft(src[pos:], " \t\r"), []byte("\n"))) {
 		return n.End
 	}
 	return pos

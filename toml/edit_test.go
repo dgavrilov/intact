@@ -209,6 +209,31 @@ func TestRootFoot(t *testing.T) {
 	}
 }
 
+func TestEditsKeepNeighbours(t *testing.T) {
+	const src = "# h top\ntop = 1 # top\n# h a\na = [\n  # h 0\n  1, # l 0\n  2, # l 1\n] # a\n\n" +
+		"# h t\n[t] # t\nx = 1 # x\n# h y\ny = 2 # y\n# foot t\n\n# h u\n[u]\nk = 1\n[[arr]]\nz = 1\n"
+	d := parse(t, src)
+	for want, path := range map[string][]any{"[\n  # h 0\n  1, # l 0\n  2, # l 1\n]": {"a"}, "1": {"a", 0}, "2": {"t", "y"}} {
+		raw, err := d.At(path...).Raw()
+		must(t, err)
+		if string(raw) != want {
+			t.Fatalf("%v: raw %q", path, raw)
+		}
+	}
+	must(t, d.At("t", "x").Set(5))
+	must(t, d.At("t", "w").Set(6))
+	must(t, d.At("a", 0).Delete())
+	must(t, d.At("a").Insert(1, 3))
+	must(t, d.At("top").Delete())
+	must(t, d.At("u", "k").SetLineComment("k"))
+	exact(t, d, "# h a\na = [\n  2, # l 1\n  3,\n] # a\n\n"+
+		"# h t\n[t] # t\nx = 5 # x\n# h y\ny = 2 # y\nw = 6\n# foot t\n\n# h u\n[u]\nk = 1 # k\n[[arr]]\nz = 1\n")
+	// Moves into the pairs of the root, across the blank line or other tables.
+	must(t, d.At("t").Set([]any{1}))
+	must(t, d.At("arr", 0).Delete())
+	exact(t, d, "# h a\na = [\n  2, # l 1\n  3,\n] # a\nt = [1]\narr = []\n\n\n# h u\n[u]\nk = 1 # k\n")
+}
+
 func TestImplicitHeaderTable(t *testing.T) {
 	runEdits(t, []editCase{
 		{"after header", "[a.b.c]\nz = 9\n[a]\ny = 1\n", []any{"a", "b", "k"}, set(1),

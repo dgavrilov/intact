@@ -140,6 +140,7 @@ func setChild(src []byte, n *core.Item, val hujson.Value, e entry) error {
 	if err != nil {
 		return err
 	}
+	c.From, c.To = extent(src, c)
 	n.Children[e.index] = c
 	return nil
 }
