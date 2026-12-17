@@ -44,13 +44,30 @@ func colon(src []byte, parent *core.Item) []byte {
 	return []byte(":")
 }
 
+// indentUnit is the indentation of the first indented line: one tab or the
+// spaces of one nesting level. A document without one uses two spaces.
+func indentUnit(src []byte) []byte {
+	for line := range bytes.Lines(src) {
+		body := bytes.TrimLeft(line, " \t")
+		if len(body) == len(line) || len(bytes.TrimSpace(body)) == 0 || body[0] == '*' {
+			continue
+		}
+		ws := line[:len(line)-len(body)]
+		if ws[0] == '\t' {
+			return []byte{'\t'}
+		}
+		return ws[:len(ws)-len(bytes.TrimLeft(ws, " "))]
+	}
+	return []byte("  ")
+}
+
 // A separator includes the whitespace after a comma, never its comments.
 func separator(src []byte, p *core.Item, i int) []byte {
 	first := p.Start + 1
 	if len(p.Children) == 0 {
 		if bytes.IndexByte(src[first:p.End-1], '\n') >= 0 {
 			sep := append([]byte(newline(src, first)), indent(src, p.Start)...)
-			return append(sep, ' ', ' ')
+			return append(sep, indentUnit(src)...)
 		}
 		return nil
 	}

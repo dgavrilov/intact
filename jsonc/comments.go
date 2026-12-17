@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
@@ -199,7 +200,8 @@ func (w *commentEdit) update(old []comment, values []string, line bool) error {
 			return intact.ErrUnsupported
 		}
 		body := c.body(w.src)
-		start := c.start + 2 + len(body) - len(bytes.TrimLeft(body, " \t\r\n"))
+		// Trim as text() does, so the padding around the old text stays.
+		start := c.start + 2 + len(body) - len(bytes.TrimLeftFunc(body, unicode.IsSpace))
 		w.write(start, start+len(bytes.TrimSpace(body)), values[i])
 	}
 	return nil

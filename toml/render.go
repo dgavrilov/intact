@@ -30,7 +30,11 @@ func quote(s string, style byte) []byte {
 	}
 	// JSON string escapes are also valid in TOML basic strings, except that
 	// TOML additionally requires DEL to be escaped.
-	b, _ := json.Marshal(s)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	if bytes.IndexByte(b, 0x7f) >= 0 {
 		b = bytes.ReplaceAll(b, []byte{0x7f}, []byte(`\u007f`))
 	}

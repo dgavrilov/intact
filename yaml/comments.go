@@ -416,8 +416,25 @@ func (p *commentPatch) foot(site commentSite, lines []string) error {
 		return intact.ErrUnsupported
 	}
 	at := afterLine(p.src, lineEnd(p.src, breakStart(p.src, span.End)))
+	if len(site.foot) == 0 {
+		at = skipDeeperComments(p.src, at, len(indent))
+	}
 	p.out, p.cursor = replaceBlock(p.src, p.out, p.cursor, at, indent, site.foot, lines, true)
 	return nil
+}
+
+// skipDeeperComments moves past full-line comments indented more than depth.
+// They are foot comments of descendants, so a new foot goes after them.
+func skipDeeperComments(src []byte, pos, depth int) int {
+	for pos < len(src) {
+		end := lineEnd(src, pos)
+		body := bytes.TrimLeft(src[pos:end], " \t")
+		if len(body) == 0 || body[0] != '#' || end-len(body)-pos <= depth {
+			return pos
+		}
+		pos = afterLine(src, end)
+	}
+	return pos
 }
 
 // checkOwner parses out again. In compact collections a syntactically valid

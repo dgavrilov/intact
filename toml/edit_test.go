@@ -60,6 +60,7 @@ func TestRenderValues(t *testing.T) {
 	runEdits(t, []editCase{
 		{"escapes", "x=1", x, set("a\"b\\\n\x7f\x01"), `x="a\"b\\\n\u007f\u0001"`, nil},
 		{"literal with quote", "x='a'", x, set("it's"), `x="it's"`, nil},
+		{"html characters", "x=1", x, set("a?b=1&c=<d>\n"), `x="a?b=1&c=<d>\n"`, nil},
 		{"literal with tab", "x='a'", x, set("tab\there"), "x='tab\there'", nil},
 		{"literal with control", "x='a'", x, set("ctl\x01"), `x="ctl\u0001"`, nil},
 		{"literal with DEL", "x='a'", x, set("del\x7f"), `x="del\u007f"`, nil},
