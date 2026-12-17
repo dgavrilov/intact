@@ -1,0 +1,200 @@
+package yaml_test
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/dgavrilov/intact"
+	"github.com/dgavrilov/intact/yaml"
+)
+
+func parse(t *testing.T, src string) *yaml.Document {
+	t.Helper()
+	d, err := yaml.Parse([]byte(src))
+	must(t, err)
+	return d
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exact(t *testing.T, d *yaml.Document, want string) {
+	t.Helper()
+	got, err := d.Bytes()
+	must(t, err)
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestLiteralPathsAndStream(t *testing.T) {
+	t.Parallel()
+	const rest = "...\r\n# separator\n---\r\n'a.b': [second] # untouched"
+	d := parse(t, "---\n'a.b': ['first', 0x10]  # list\r\na: {b: true}\n"+rest)
+	list := d.At("a.b")
+	raw, err := list.At(1).Raw()
+	must(t, err)
+	if string(raw) != "0x10" {
+		t.Fatal(string(raw))
+	}
+	must(t, list.At(1).Set(16))
+	if d.Modified() {
+		t.Fatal("equivalent integer changed spelling")
+	}
+	must(t, list.At(0).Set("new"))
+	must(t, list.Insert(1, false))
+	must(t, list.At(2).Delete())
+	must(t, list.Append(nil))
+	must(t, list.Rename("a/b*"))
+	exact(t, d, "---\n'a/b*': ['new', false, null]  # list\r\na: {b: true}\n"+rest)
+	if d.At("a/b*", 2).Kind() != intact.Null || d.At("a", "b").Kind() != intact.Bool {
+		t.Fatal("edited the wrong path or lost the null")
+	}
+}
+
+func TestBlockEdits(t *testing.T) {
+	t.Parallel()
+	d := parse(t, "config:\r\n  # attached\r\n  x: old  # remove\r\n  # tail\r\nother: |-\n  keep # text")
+	must(t, d.At("config", "x").Delete())
+	exact(t, d, "config:\r\n  {}\r\n  # tail\r\nother: |-\n  keep # text")
+	must(t, d.At("config", "[0]").Set([]any{"true", 3}))
+	got, err := d.At("config", "[0]", 0).AsString()
+	must(t, err)
+	if got != "true" {
+		t.Fatalf("got %q, want string true", got)
+	}
+	got, err = d.At("other").AsString()
+	must(t, err)
+	if got != "keep # text" {
+		t.Fatalf("block scalar was changed to %q", got)
+	}
+}
+
+func TestAnchorAndAlias(t *testing.T) {
+	t.Parallel()
+	const src = "base: &defaults\r\n  port: 80\ncopy: *defaults  # ref\r\nother: 1"
+	d := parse(t, src)
+	raw, err := d.At("copy").Raw()
+	must(t, err)
+	if string(raw) != "*defaults" {
+		t.Fatalf("alias raw = %q", raw)
+	}
+	for _, op := range []func() error{
+		func() error { return d.At("copy", "port").Set(443) },
+		func() error { return d.At("copy", "port").Rename("secret") },
+		func() error { return d.At("copy", "port").SetLineComment("wrong owner") },
+		func() error { return d.At("copy").Set(1) },
+		func() error { return d.At("base").Delete() },
+		func() error { return d.At("base", "port").Set(443) },
+	} {
+		if err = op(); !errors.Is(err, intact.ErrUnsupported) {
+			t.Fatalf("unsafe alias edit returned %v", err)
+		}
+		exact(t, d, src)
+	}
+	must(t, d.At("copy").Delete())
+	exact(t, d, "base: &defaults\r\n  port: 80\nother: 1")
+	must(t, d.At("base", "port").Set(443))
+	exact(t, d, "base: &defaults\r\n  port: 443\nother: 1")
+}
+
+func TestCommentOwnership(t *testing.T) {
+	t.Parallel()
+	const src = "# detached\n\napp:\r\n  #  field\r\n  value: 'a # b'   #  old\n  # tail\r\nnext: true"
+	d := parse(t, src)
+	field := d.At("app", "value")
+	c, err := field.Comments()
+	must(t, err)
+	if !slices.Equal(c.Head, []string{"field"}) || c.Line != "old" || len(c.Foot) != 0 {
+		t.Fatal(c)
+	}
+	c, err = d.At("app").Comments()
+	must(t, err)
+	if len(c.Head) != 0 || !slices.Equal(c.Foot, []string{"tail"}) {
+		t.Fatal(c)
+	}
+	must(t, field.SetHeadComment("renamed"))
+	must(t, field.SetLineComment("changed"))
+	must(t, d.At("app").SetFootComment("end"))
+	exact(t, d, "# detached\n\napp:\r\n  #  renamed\r\n  value: 'a # b'   #  changed\n  # end\r\nnext: true")
+	must(t, field.SetComments(intact.Comments{}))
+	must(t, d.At("app").SetFootComment())
+	exact(t, d, "# detached\n\napp:\r\n  value: 'a # b'\nnext: true")
+}
+
+func TestAddComments(t *testing.T) {
+	t.Parallel()
+	d := parse(t, "list:\r\n  - one\r\n  - two")
+	item := d.At("list", 1)
+	must(t, item.SetHeadComment("first", "second"))
+	must(t, item.SetLineComment("note"))
+	must(t, d.At("list").SetFootComment("end"))
+	exact(t, d, "list:\r\n  - one\r\n  # first\r\n  # second\r\n  - two # note\r\n  # end")
+	must(t, item.Delete())
+	exact(t, d, "list:\r\n  - one\r\n  # end")
+}
+
+func TestTaggedValueAndLiteralKeys(t *testing.T) {
+	t.Parallel()
+	d := parse(t, "'0': !!str 123\nitems:\n  - value # keep\n")
+	if err := d.At("0").Set(123); !errors.Is(err, intact.ErrUnsupported) {
+		t.Fatal(err)
+	}
+	must(t, d.At("0").Set("456"))
+	must(t, d.At("items", 0).Set("true"))
+	exact(t, d, "'0': !!str 456\nitems:\n  - \"true\" # keep\n")
+	must(t, d.At("a.b[*]").Set(nil))
+	if d.At("a.b[*]").Kind() != intact.Null || d.At("a").Exists() {
+		t.Fatal("literal null key was expanded")
+	}
+}
+
+func TestEmptyStream(t *testing.T) {
+	t.Parallel()
+	d := parse(t, "# stream\r\n")
+	must(t, d.At("items").Set([]any{1, 2}))
+	exact(t, d, "# stream\r\n---\r\nitems:\r\n  - 1\r\n  - 2\r\n")
+}
+
+func TestUnsupportedPlacementRollsBack(t *testing.T) {
+	t.Parallel()
+	const src = "list: [one, two]\nx: 1"
+	d := parse(t, src)
+	err := d.Edit(func(root yaml.Node) error {
+		if err := root.At("x").Set(2); err != nil {
+			return err
+		}
+		return root.At("list", 0).SetLineComment("would hide the next value")
+	})
+	if !errors.Is(err, intact.ErrUnsupported) {
+		t.Fatal(err)
+	}
+	exact(t, d, src)
+}
+
+func TestInvalidOrUnrepresentable(t *testing.T) {
+	t.Parallel()
+	for name, src := range map[string]string{
+		"syntax":       "a: [unclosed",
+		"nul":          "a\x00:\x00 \x001\x00",
+		"duplicate":    "a: 1\n'a': 2",
+		"complex key":  "? [a, b]\n: value",
+		"nonstring":    "123: value",
+		"alias cycle":  "key: &a [*a]",
+		"unbound":      "copy: *missing",
+		"custom tag":   "v: !secret passthrough",
+		"out of range": "key: 9223372036854775808",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := yaml.Parse([]byte(src)); !errors.Is(err, intact.ErrSyntax) && !errors.Is(err, intact.ErrUnsupported) {
+				t.Fatalf("got %v for %q", err, src)
+			}
+		})
+	}
+}

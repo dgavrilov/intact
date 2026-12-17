@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/oxfmt@0.83.0/configuration_schema.json",
+  "printWidth": 100,
+  "overrides": [
+    {
+      "files": ["README.md"],
+      "options": {
+        "proseWrap": "always"
+      }
+    }
+  ],
+  "ignorePatterns": []
+}

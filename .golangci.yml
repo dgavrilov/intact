@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=https://golangci-lint.run/jsonschema/golangci.jsonschema.json
+
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - dupl
+    - durationcheck
+    - errorlint
+    - funlen
+    - gocognit
+    - gocritic
+    - gosec
+    - makezero
+    - misspell
+    - modernize
+    - nestif
+    - nilerr
+    - nilnil
+    - noctx
+    - nolintlint
+    - predeclared
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - thelper
+    - tparallel
+    - unconvert
+    - unparam
+    - wastedassign
+    - wrapcheck
+  settings:
+    gocognit:
+      min-complexity: 20
+    funlen:
+      lines: 120
+      statements: 50
+      ignore-comments: true
+    nestif:
+      min-complexity: 5
+    govet:
+      enable:
+        - shadow
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/dgavrilov/intact/*
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gocognit, funlen, dupl, wrapcheck]

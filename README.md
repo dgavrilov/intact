@@ -1,0 +1,230 @@
+# intact
+
+Edit INI, JSON/JSONC, TOML and YAML documents in Go without disturbing the rest of the file.
+
+An edit changes only the bytes of the edited value. Comments, indentation, quoting, key order, line
+endings (including mixed ones), a missing final newline, the encoding and the BOM stay as they are.
+An edit that cannot be made safely returns an error and leaves the document unchanged.
+
+```sh
+go get github.com/dgavrilov/intact
+```
+
+Requires Go 1.27.
+
+| Package                             | Format                                     |
+| ----------------------------------- | ------------------------------------------ |
+| `github.com/dgavrilov/intact/ini`   | INI                                        |
+| `github.com/dgavrilov/intact/jsonc` | JSON and JSONC (comments, trailing commas) |
+| `github.com/dgavrilov/intact/toml`  | TOML                                       |
+| `github.com/dgavrilov/intact/yaml`  | YAML                                       |
+| `github.com/dgavrilov/intact`       | shared errors, kinds, options, comments    |
+
+The library has no file I/O, format detection, query language or automatic formatting.
+
+## Example
+
+```go
+src := []byte("# Server settings\n[server]\nport = 8080 # default\nhost = 'localhost'\n")
+
+doc, err := toml.Parse(src)
+if err != nil {
+	return err
+}
+
+port, _ := doc.At("server", "port").AsInt() // 8080
+
+err = doc.Edit(func(root toml.Node) error {
+	if err := root.At("server", "port").Set(9090); err != nil {
+		return err
+	}
+	return root.At("server", "debug").Set(true)
+})
+if err != nil {
+	return err
+}
+
+err = doc.At("missing", "key").Set(1) // errors.Is(err, intact.ErrNotFound)
+
+out, _ := doc.Bytes()
+// # Server settings
+// [server]
+// port = 9090 # default
+// host = 'localhost'
+// debug = true
+```
+
+## Documents
+
+Each format package has the same API:
+
+- `Parse(data []byte, opts ...intact.Option) (*Document, error)` reads a copy of `data`; the caller
+  can reuse the buffer. `jsonc.ParseStrict` also rejects comments and trailing commas, including in
+  later edits.
+- `New(opts ...intact.Option) (*Document, error)` creates an empty mapping.
+- `Bytes() ([]byte, error)` returns an independent copy in the original encoding.
+  `WriteTo(io.Writer) (int64, error)` writes the same bytes.
+- `Modified() bool` compares the current bytes with the original. `Bytes` and `WriteTo` do not reset
+  it.
+- `Encoding() intact.Encoding` and `HasBOM() bool` describe the source.
+
+A document is not safe for concurrent use.
+
+### Paths
+
+`At(path ...any) Node` selects a node. No arguments select the root. A `string` is one literal key:
+dots, slashes and stars have no special meaning. A non-negative `int` is a zero-based array index.
+`Node.At` extends a path.
+
+A node stores a path, not a value. It resolves against the current document on every access. An
+index is a position, not an item identity: after `Insert(0, …)`, `At(1)` selects the item that was
+at position 0.
+
+### Encodings
+
+`intact.WithEncoding` accepts `Auto` (default), `UTF8`, `UTF16LE`, `UTF16BE` and `Windows1251`.
+`Auto` detects a UTF-8 or UTF-16 BOM and otherwise uses UTF-8; specify other encodings explicitly.
+Invalid input, a BOM that conflicts with the requested encoding and text that the encoding cannot
+represent return `ErrEncoding`. A BOM is never added. `Windows1251` has no BOM: leading bytes
+`EF BB BF` are text.
+
+### Transactions
+
+`Edit(func(Node) error) error` applies a batch atomically. Later operations see earlier ones. A
+callback error or any failed mutation, even an ignored one, discards the whole batch. A panic
+propagates and publishes nothing. Nested `Edit` calls and writes through the document during the
+callback return `ErrTransaction`; nodes from the callback expire when it returns.
+
+## Reading
+
+| Method                                   | Result                                                |
+| ---------------------------------------- | ----------------------------------------------------- |
+| `Exists() bool`, `Kind() intact.Kind`    | `Missing` for an unresolved path, `Null` for null     |
+| `Value() (any, error)`                   | independent native value, `[]any` or `map[string]any` |
+| `AsString`, `AsInt`, `AsFloat`, `AsBool` | strict typed read, no conversion between kinds        |
+| `Decode(dst any) error`                  | projection through `encoding/json` and `json` tags    |
+| `Raw() ([]byte, error)`                  | original UTF-8 token of the value                     |
+| `Len() (int, error)`                     | number of mapping entries or array items              |
+| `Members()`, `Elements()`                | `iter.Seq2` over keys or indexes in source order      |
+| `Comments() (intact.Comments, error)`    | `Head []string`, `Line string`, `Foot []string`       |
+
+Kinds: `Missing`, `Null`, `Bool`, `Integer`, `Float`, `String`, `Array`, `Object`, `Date`, `Time`,
+`DateTime`. Do not edit a container while you iterate over it. `Decode` cannot represent NaN or
+infinities (`ErrUnsupported`). `Raw` returns `ErrUnsupported` for a value without a contiguous
+token.
+
+## Editing
+
+| Method                                               | Effect                                                      |
+| ---------------------------------------------------- | ----------------------------------------------------------- |
+| `Set(value any)`                                     | replace a value or add a missing key to an existing mapping |
+| `Delete()`                                           | remove a key or an array item; a missing key is a no-op     |
+| `Rename(name string)`                                | rename a key; an existing name returns `ErrAlreadyExists`   |
+| `Insert(index int, value any)`                       | insert into an array, `0 <= index <= Len()`                 |
+| `Append(value any)`                                  | add to the end of an array                                  |
+| `SetComments(intact.Comments)`                       | replace all comment fields                                  |
+| `SetHeadComment`, `SetLineComment`, `SetFootComment` | replace one field; empty clears it                          |
+
+Rules:
+
+- Parents are not created implicitly. Empty parents are not removed. `nil` means null, not deletion.
+- Values: strings, booleans, signed and unsigned integers (up to `math.MaxInt64`), floats, slices,
+  maps with string keys, `json.Number` and the format's temporal types. A `json.Number` becomes
+  `int64` or `float64` when it fits; otherwise its token is kept.
+- Setting an equal value does nothing. NaN equals NaN; `0.0` and `-0.0` differ. Two times are equal
+  only with the same instant and the same UTC offset.
+- In TOML (root) and INI (section), setting a whole mapping edits only the differing members.
+- New text follows the local layout: indentation, delimiter spacing and line endings of nearby
+  entries.
+- Every edit is parsed again, and the whole new tree is compared with the old tree plus the
+  requested change. A mismatch or unparsable output returns `ErrUnsupported`.
+
+### Comments
+
+Comment text is returned and accepted without markers (`#`, `;`, `//`, `/* */`). Existing markers
+and padding are kept when a comment changes.
+
+- A same-line comment and the contiguous block directly above an entry belong to that entry.
+- A blank line breaks ownership. Detached and ambiguous comments are kept.
+- Trailing comments inside a container belong to the container (its foot).
+- Deleting an entry deletes its own comments.
+- A placement that the format cannot represent returns `ErrUnsupported`. Only changed fields are
+  checked, so an existing multi-line block comment does not block other comment edits.
+
+## Errors
+
+Every error matches one of these sentinels through `errors.Is`. The message includes the operation
+and path, or the parser location for syntax errors:
+
+| Error              | Meaning                                                       |
+| ------------------ | ------------------------------------------------------------- |
+| `ErrNotFound`      | the path or its parent does not exist                         |
+| `ErrInvalidPath`   | a path step is not a `string` or `int`, or the key is invalid |
+| `ErrTypeMismatch`  | wrong kind for the operation or the typed read                |
+| `ErrOutOfRange`    | index, number, date or time out of range                      |
+| `ErrAlreadyExists` | rename target exists                                          |
+| `ErrUnsupported`   | the edit cannot be made without changing other content        |
+| `ErrEncoding`      | invalid or unrepresentable text                               |
+| `ErrSyntax`        | the input does not parse                                      |
+| `ErrTransaction`   | invalid use of `Edit` or an expired node                      |
+
+## Format notes
+
+### INI
+
+- Section names and values are literal strings: no number conversion, interpolation or backslash
+  continuation. A backslash is a literal character. Values occupy one line.
+- Keys use `=` or `:`. `;` or `#` after whitespace starts an inline comment; directly after the
+  delimiter it is data. Double the matching quote to escape it inside a quoted value.
+- Root keys before the first section are addressed directly: `At("key")`. Sections:
+  `At("section", "key")`. Add an empty section with `At("name").Set(map[string]string{})`.
+- Duplicate keys or sections and a root key with the same name as a section are syntax errors.
+- A section foot is the comment block after its last key, before blank lines or the next header. A
+  new foot before a header gets a blank line after it. The root foot follows the last root key; with
+  sections and no root keys there is no root foot. A comment block at the file start that a blank
+  line separates from the rest is detached.
+
+### JSON and JSONC
+
+- Duplicate keys are syntax errors. Numbers outside `int64` and `float64` keep their token;
+  `AsInt`/`AsFloat` return `ErrOutOfRange` and `Value` returns `json.Number`.
+- A new root foot goes after the root value at the end of the document; a nested container gets it
+  before its closing bracket. A scalar inside a container cannot get a new foot, because a comment
+  below it reads as the head of the next sibling.
+- A block comment between a comma and the next member is ambiguous: it stays when a neighbour is
+  deleted.
+- A new member goes after the previous member's same-line block comment, so that comment keeps its
+  owner. If another comment would become the line comment of the new member, the insertion returns
+  `ErrUnsupported`. A new head for a sibling on the same line starts a new line after the comma.
+
+### TOML
+
+- Supports tables, dotted keys, inline tables, arrays of tables and the local date/time types of
+  `go-toml/v2`. There is no null.
+- A table can span non-adjacent regions. A new key in a table that only headers define is written as
+  a new `[table]` section at the end of the document.
+- The root foot is the comment block after the last expression; the last table has no own foot.
+- Invalid local dates and times return `ErrOutOfRange`.
+
+### YAML
+
+- The root is the first document of a stream; later documents are kept. Mapping keys must be
+  strings. An alias to a string is a valid key, but its entry cannot be renamed.
+- Value edits on or inside an anchored node that an alias references return `ErrUnsupported`,
+  because they would change the aliased values. Comment edits are allowed.
+- A written `time.Time` keeps its UTC offset and gets an explicit timestamp tag; an offset with
+  seconds returns `ErrUnsupported`. Untagged timestamps read as strings.
+- In a stream with only comments, the last comment block is the root foot.
+
+## Development
+
+```sh
+task lint      # golangci-lint run ./...
+task test      # go test ./...
+task coverage  # tests with a coverage report
+task fmt       # go fmt and oxfmt
+```
+
+Tests compare exact bytes, not only decoded values. Cover no-ops, malformed input, missing parents,
+comments, array boundaries, failed batches, buffer ownership and encoding round trips, and parse
+every edited document again.

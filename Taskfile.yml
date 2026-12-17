@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: "3"
+
+tasks:
+  default:
+    desc: List available tasks
+    silent: true
+    cmd: task --list
+
+  fmt:
+    desc: Format code and docs
+    cmds:
+      - go fmt ./...
+      - oxfmt
+
+  lint:
+    desc: Lint code
+    cmd: golangci-lint run ./...
+
+  test:
+    desc: Run tests
+    cmd: go test ./...
+
+  coverage:
+    desc: Run tests with coverage
+    cmds:
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -func=coverage.out
