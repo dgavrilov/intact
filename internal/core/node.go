@@ -21,8 +21,8 @@ type Node struct {
 func (n Node) At(path ...any) Node { return Node{d: n.d, path: slices.Concat(n.path, path)} }
 
 func (n Node) resolve() (parent, target *Item, err error) {
-	if n.d == nil {
-		return nil, nil, intact.ErrInvalidPath
+	if err = n.d.ready(); err != nil {
+		return nil, nil, err
 	}
 	if n.d.tx != nil && n.d.tx.closed {
 		return nil, nil, intact.ErrTransaction

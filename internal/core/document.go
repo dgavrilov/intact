@@ -142,6 +142,18 @@ func (d *Document) Encoding() intact.Encoding { return d.charset.id }
 // HasBOM reports whether the source has a byte order mark.
 func (d *Document) HasBOM() bool { return len(d.charset.marker) > 0 }
 
+// ready rejects a node of a closed transaction, a zero Node and a zero
+// Document. Only Parse and New create a usable document.
+func (d *Document) ready() error {
+	if d != nil && d.tx != nil && d.tx.closed {
+		return intact.ErrTransaction
+	}
+	if d == nil || d.root == nil {
+		return fmt.Errorf("%w: document is not initialized; use Parse or New", intact.ErrInvalidPath)
+	}
+	return nil
+}
+
 func (tx *transaction) abort(err error) error {
 	if tx != nil && tx.failure == nil {
 		tx.failure = err
@@ -151,6 +163,9 @@ func (tx *transaction) abort(err error) error {
 
 // Edit publishes all changes together. An ignored mutation error also aborts the transaction.
 func (d *Document) Edit(fn func(Node) error) error {
+	if err := d.ready(); err != nil {
+		return err
+	}
 	if d.active != nil {
 		return d.active.abort(intact.ErrTransaction)
 	}

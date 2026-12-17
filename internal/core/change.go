@@ -80,8 +80,8 @@ func (n Node) SetFootComment(lines ...string) error {
 }
 
 func (n Node) change(c Change) error {
-	if n.d == nil {
-		return intact.ErrInvalidPath
+	if err := n.d.ready(); err != nil {
+		return err
 	}
 	if n.d.active != nil {
 		return n.d.active.abort(intact.ErrTransaction)
