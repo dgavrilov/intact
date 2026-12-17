@@ -2,15 +2,16 @@
 
 Edit INI, JSON/JSONC, TOML and YAML documents in Go without disturbing the rest of the file.
 
-An edit changes only the bytes of the edited value. Comments, indentation, quoting, key order, line
-endings (including mixed ones), a missing final newline, the encoding and the BOM stay as they are.
-An edit that cannot be made safely returns an error and leaves the document unchanged.
+An edit changes only the bytes of the edited entry. Comments, indentation, quoting of other values,
+key order, line endings (including mixed ones), a missing final newline, the encoding and the BOM
+stay as they are. An edit that cannot be made safely returns an error and leaves the document
+unchanged.
 
 ```sh
 go get github.com/dgavrilov/intact
 ```
 
-Requires Go 1.27.
+Requires Go 1.27.4 or later.
 
 | Package                             | Format                                     |
 | ----------------------------------- | ------------------------------------------ |
@@ -62,6 +63,8 @@ Each format package has the same API:
   can reuse the buffer. `jsonc.ParseStrict` also rejects comments and trailing commas, including in
   later edits.
 - `New(opts ...intact.Option) (*Document, error)` creates an empty mapping.
+- Only `Parse` and `New` create a usable document. A zero `Document` or `Node` does not panic: reads
+  report `Missing`, other calls return `ErrInvalidPath`, and `Bytes` returns no bytes.
 - `Bytes() ([]byte, error)` returns an independent copy in the original encoding.
   `WriteTo(io.Writer) (int64, error)` writes the same bytes.
 - `Modified() bool` compares the current bytes with the original. `Bytes` and `WriteTo` do not reset
@@ -86,7 +89,8 @@ at position 0.
 `Auto` detects a UTF-8 or UTF-16 BOM and otherwise uses UTF-8; specify other encodings explicitly.
 Invalid input, a BOM that conflicts with the requested encoding and text that the encoding cannot
 represent return `ErrEncoding`. A BOM is never added. `Windows1251` has no BOM: leading bytes
-`EF BB BF` are text.
+`EF BB BF` are text. In a UTF-8 or UTF-16 document without a BOM, an edit that puts U+FEFF at the
+start of the text returns `ErrEncoding`, because the result would read back as a BOM.
 
 ### Transactions
 
@@ -130,14 +134,29 @@ Rules:
 - Parents are not created implicitly. Empty parents are not removed. `nil` means null, not deletion.
 - Values: strings, booleans, signed and unsigned integers (up to `math.MaxInt64`), floats, slices,
   maps with string keys, `json.Number` and the format's temporal types. A `json.Number` becomes
-  `int64` or `float64` when it fits; otherwise its token is kept.
+  `int64` when it fits. An integer token outside `int64` is kept as is, never rounded through
+  `float64`. Other tokens become `float64` when finite; otherwise the token is kept.
 - Setting an equal value does nothing. NaN equals NaN; `0.0` and `-0.0` differ. Two times are equal
   only with the same instant and the same UTC offset.
 - In TOML (root) and INI (section), setting a whole mapping edits only the differing members.
 - New text follows the local layout: indentation, delimiter spacing and line endings of nearby
-  entries.
-- Every edit is parsed again, and the whole new tree is compared with the old tree plus the
-  requested change. A mismatch or unparsable output returns `ErrUnsupported`.
+  entries. An empty multi-line container takes the indentation step of the document.
+- A changed string keeps its quote style when that style can hold the new text. Otherwise the
+  format's basic quoted form is used, for example a TOML literal string with `'` becomes a basic
+  string.
+
+### Verification
+
+Every edit is parsed again and checked before it is published. A failed check returns
+`ErrUnsupported` and changes nothing.
+
+- The whole new tree equals the old tree with the requested change.
+- Bytes outside the edited entry are unchanged. An insertion or a new key may change only the gap
+  between two neighbouring entries; a deletion only the span from the previous value to the next
+  entry. When a format cannot give an entry one contiguous span (for example a TOML table split by
+  another table), the check uses the span of its parent; for the root that is the whole document.
+- Siblings keep their comments and the object keeps its key order. A sibling may gain a comment that
+  had no owner before, for example after its neighbour is deleted.
 
 ### Comments
 
@@ -168,6 +187,10 @@ and path, or the parser location for syntax errors:
 | `ErrSyntax`        | the input does not parse                                      |
 | `ErrTransaction`   | invalid use of `Edit` or an expired node                      |
 
+Two kinds of errors are passed through as they are: an error from the `io.Writer` of `WriteTo` and
+an error that the `Edit` callback returns. `Parse` keeps the class a format package reports: a valid
+document that the package cannot represent returns `ErrUnsupported`, not `ErrSyntax`.
+
 ## Format notes
 
 ### INI
@@ -182,12 +205,14 @@ and path, or the parser location for syntax errors:
 - A section foot is the comment block after its last key, before blank lines or the next header. A
   new foot before a header gets a blank line after it. The root foot follows the last root key; with
   sections and no root keys there is no root foot. A comment block at the file start that a blank
-  line separates from the rest is detached.
+  line separates from the rest is detached. So is a block at the end of the file after a blank line:
+  deleting the last section keeps it.
 
 ### JSON and JSONC
 
-- Duplicate keys are syntax errors. Numbers outside `int64` and `float64` keep their token;
-  `AsInt`/`AsFloat` return `ErrOutOfRange` and `Value` returns `json.Number`.
+- Duplicate keys are syntax errors. An integer outside `int64` and a number outside `float64` keep
+  their token: `Kind` stays `Integer` or `Float`, `AsInt`/`AsFloat` return `ErrOutOfRange` and
+  `Value` returns `json.Number`. Setting that `json.Number` back changes nothing.
 - A new root foot goes after the root value at the end of the document; a nested container gets it
   before its closing bracket. A scalar inside a container cannot get a new foot, because a comment
   below it reads as the head of the next sibling.
@@ -196,6 +221,8 @@ and path, or the parser location for syntax errors:
 - A new member goes after the previous member's same-line block comment, so that comment keeps its
   owner. If another comment would become the line comment of the new member, the insertion returns
   `ErrUnsupported`. A new head for a sibling on the same line starts a new line after the comma.
+- An array insertion in front of an element with a head comment on the same line, as in
+  `[ /* h */ 1 ]`, returns `ErrUnsupported`: after the new comma the comment would have no owner.
 
 ### TOML
 
@@ -205,6 +232,10 @@ and path, or the parser location for syntax errors:
   a new `[table]` section at the end of the document.
 - The root foot is the comment block after the last expression; the last table has no own foot.
 - Invalid local dates and times return `ErrOutOfRange`.
+- `LocalTime.Precision` 0 writes the fewest fractional digits that keep the nanoseconds, as
+  `LocalTime.String` does. A non-zero precision that drops non-zero digits returns `ErrOutOfRange`.
+  The written value reads back with the precision of its digits, so a value written with precision 0
+  over `.500` rewrites it as `.5`.
 
 ### YAML
 
@@ -213,7 +244,8 @@ and path, or the parser location for syntax errors:
 - Value edits on or inside an anchored node that an alias references return `ErrUnsupported`,
   because they would change the aliased values. Comment edits are allowed.
 - A written `time.Time` keeps its UTC offset and gets an explicit timestamp tag; an offset with
-  seconds returns `ErrUnsupported`. Untagged timestamps read as strings.
+  seconds returns `ErrUnsupported`, and so does one value that holds the same instant with two
+  different offsets. Untagged timestamps read as strings; `!!timestamp` values read as `DateTime`.
 - In a stream with only comments, the last comment block is the root foot.
 
 ## Development
@@ -228,3 +260,12 @@ task fmt       # go fmt and oxfmt
 Tests compare exact bytes, not only decoded values. Cover no-ops, malformed input, missing parents,
 comments, array boundaries, failed batches, buffer ownership and encoding round trips, and parse
 every edited document again.
+
+`go test ./...` runs the seed corpus of the fuzz tests. Fuzz one format for longer before a release:
+
+```sh
+go test -run '^$' -fuzz '^FuzzYAML$' -fuzztime 5m .   # also FuzzINI, FuzzJSONC, FuzzTOML
+```
+
+The fuzz tests check that parsing does not panic, that unedited bytes equal the input, that setting
+a value to itself changes nothing, and that a failed edit leaves the bytes unchanged.
