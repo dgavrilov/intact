@@ -93,7 +93,9 @@ func wantTimes(v any) (map[instant]stamp, error) {
 		}
 		return nil
 	}
-	return want, walk(v)
+	// Go does not fix the order of reading want and calling walk in one return.
+	err := walk(v)
+	return want, err
 }
 
 func addTime(want map[instant]stamp, t time.Time) error {
