@@ -21,7 +21,7 @@ type commentSite struct {
 	value      yamldoc.SyntaxInfo
 }
 
-func (backend) Comments(src []byte, root *core.Item, path []any, _ *core.Item) (intact.Comments, error) {
+func (backend) Comments(src []byte, root *core.Item, path []any, item *core.Item) (intact.Comments, error) {
 	if root.Meta == nil {
 		site, err := streamFoot(src)
 		if err != nil {
@@ -29,7 +29,14 @@ func (backend) Comments(src []byte, root *core.Item, path []any, _ *core.Item) (
 		}
 		return site.text, nil
 	}
-	site, err := locateComments(src, root.Meta.(*meta).snapshot, path)
+	m := root.Meta.(*meta)
+	// Descendants of aliases share items with their anchors. Resolve those
+	// paths literally rather than exposing the anchor's comments.
+	if len(path) != 0 && (len(m.pinned) == 0 || len(path) == 1) && item.To > item.From {
+		text, _ := item.Meta.(intact.Comments)
+		return text, nil
+	}
+	site, err := locateComments(src, m.snapshot, path)
 	if err != nil {
 		return intact.Comments{}, fmt.Errorf("%w: YAML comments: %w", intact.ErrUnsupported, err)
 	}

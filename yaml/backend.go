@@ -114,6 +114,8 @@ func (p *projection) alias(n yamldoc.Node, s yamldoc.SyntaxInfo) (*core.Item, er
 		return nil, err
 	}
 	alias := *a.item
+	alias.Meta = nil
+	alias.From, alias.To = 0, 0
 	alias.Start, alias.End = s.Location.Span.Start, s.Location.Span.End
 	return &alias, nil
 }
@@ -190,6 +192,9 @@ func (p *projection) sequence(item *core.Item, seq yamldoc.Sequence, n yamldoc.N
 func (p *projection) extent(x *core.Item, site commentSite, err error) {
 	if err != nil {
 		return
+	}
+	if len(site.text.Head) != 0 || site.text.Line != "" || len(site.text.Foot) != 0 {
+		x.Meta = site.text
 	}
 	inner := 0
 	if site.value.Kind != yamldoc.KindAlias {

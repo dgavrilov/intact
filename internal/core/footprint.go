@@ -168,15 +168,23 @@ func (d *Document) keepsMembers(old *Document, c Change, path []any, before, aft
 	if !slices.Equal(want, got) {
 		return false
 	}
+	// Order is verified above. Only an insertion or deletion shifts siblings.
+	j := 0
 	for i, k := range before.Keys {
 		if k == key {
+			if c.Op != OpDelete {
+				j++
+			}
 			continue
 		}
+		if after.Keys[j] == key {
+			j++
+		}
 		sibling := append(slices.Clip(path), k)
-		j := slices.Index(after.Keys, k)
 		if !d.sameSiblingComments(old, sibling, sibling, before.Children[i], after.Children[j]) {
 			return false
 		}
+		j++
 	}
 	return true
 }
