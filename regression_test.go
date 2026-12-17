@@ -13,7 +13,7 @@ import (
 	"github.com/dgavrilov/intact/toml"
 )
 
-func text(t *testing.T, d *ini.Document) string {
+func text(t *testing.T, d interface{ Bytes() ([]byte, error) }) string {
 	t.Helper()
 	out, err := d.Bytes()
 	if err != nil {
@@ -22,7 +22,7 @@ func text(t *testing.T, d *ini.Document) string {
 	return string(out)
 }
 
-func value(t *testing.T, n ini.Node) any {
+func value(t *testing.T, n interface{ Value() (any, error) }) any {
 	t.Helper()
 	v, err := n.Value()
 	if err != nil {

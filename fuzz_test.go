@@ -5,17 +5,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/ini"
 	"github.com/dgavrilov/intact/jsonc"
 	"github.com/dgavrilov/intact/toml"
 	"github.com/dgavrilov/intact/yaml"
 )
 
-type parseFunc func([]byte, ...intact.Option) (*jsonc.Document, error)
-
 // paths lists up to limit paths in source order, the root first.
-func paths(n jsonc.Node, path []any, limit int, out [][]any) [][]any {
+func paths[N node[N]](n N, path []any, limit int, out [][]any) [][]any {
 	if len(out) >= limit {
 		return out
 	}
@@ -32,7 +29,7 @@ func paths(n jsonc.Node, path []any, limit int, out [][]any) [][]any {
 // fuzzDocument checks the invariants every editor keeps for any input:
 // parsing does not panic, unedited bytes are the input, setting a value to
 // itself changes nothing, and a failed edit leaves the bytes as they were.
-func fuzzDocument(t *testing.T, parse parseFunc, src []byte) {
+func fuzzDocument[D document[N], N node[N]](t *testing.T, parse parser[D], src []byte) {
 	t.Helper()
 	d, err := parse(src)
 	if err != nil {

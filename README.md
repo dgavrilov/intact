@@ -57,7 +57,8 @@ out, _ := doc.Bytes()
 
 ## Documents
 
-Each format package has the same API:
+Each format package has its own `Document` and `Node` types with the same methods, so a document of
+one format cannot be passed where another format is expected:
 
 - `Parse(data []byte, opts ...intact.Option) (*Document, error)` reads a copy of `data`; the caller
   can reuse the buffer. `jsonc.ParseStrict` also rejects comments and trailing commas, including in
@@ -256,6 +257,9 @@ task test      # go test ./...
 task coverage  # tests with a coverage report
 task fmt       # go fmt and oxfmt
 ```
+
+The `api.go` file of each format package is generated from `internal/facade`. After a change there,
+run `go generate ./...`; a test fails while a generated file is out of date.
 
 Tests compare exact bytes, not only decoded values. Cover no-ops, malformed input, missing parents,
 comments, array boundaries, failed batches, buffer ownership and encoding round trips, and parse

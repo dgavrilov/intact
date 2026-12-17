@@ -13,62 +13,62 @@ import (
 )
 
 func TestArrayContract(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		newDoc func(...intact.Option) (*jsonc.Document, error)
-	}{{"jsonc", jsonc.New}, {"toml", toml.New}, {"yaml", yaml.New}} {
-		t.Run(tc.name, func(t *testing.T) {
-			d, err := tc.newDoc()
-			if err != nil {
-				t.Fatal(err)
-			}
-			a := d.At("numbers")
-			if err = a.Set([]int{1, 3}); err != nil {
-				t.Fatal(err)
-			}
-			second := a.At(1)
-			if err = a.Insert(1, 2); err != nil {
-				t.Fatal(err)
-			}
-			if got, e := second.AsInt(); e != nil || got != 2 {
-				t.Fatalf("position 1: %v, %v", got, e)
-			}
-			if err = a.Append(4); err != nil {
-				t.Fatal(err)
-			}
-			if err = a.At(0).Delete(); err != nil {
-				t.Fatal(err)
-			}
-			var values []int64
-			for i, node := range a.Elements() {
-				v, e := node.AsInt()
-				if e != nil || i != len(values) {
-					t.Fatal(i, e)
-				}
-				values = append(values, v)
-			}
-			if !slices.Equal(values, []int64{2, 3, 4}) {
-				t.Fatal(values)
-			}
-			if e := a.At(3).Set(5); !errors.Is(e, intact.ErrOutOfRange) {
-				t.Fatal(e)
-			}
-			if e := a.Insert(-1, 0); !errors.Is(e, intact.ErrOutOfRange) {
-				t.Fatal(e)
-			}
-			if _, e := a.At(true).Value(); !errors.Is(e, intact.ErrInvalidPath) {
-				t.Fatal(e)
-			}
-			if err = a.Rename("items"); err != nil {
-				t.Fatal(err)
-			}
-			if a.Exists() {
-				t.Fatal("old path still exists")
-			}
-			if size, e := d.At("items").Len(); size != 3 || e != nil {
-				t.Fatal(size, e)
-			}
-		})
+	t.Run("jsonc", func(t *testing.T) { arrayContract(t, jsonc.New) })
+	t.Run("toml", func(t *testing.T) { arrayContract(t, toml.New) })
+	t.Run("yaml", func(t *testing.T) { arrayContract(t, yaml.New) })
+}
+
+func arrayContract[D document[N], N node[N]](t *testing.T, newDoc func(...intact.Option) (D, error)) {
+	t.Helper()
+	d, err := newDoc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := d.At("numbers")
+	if err = a.Set([]int{1, 3}); err != nil {
+		t.Fatal(err)
+	}
+	second := a.At(1)
+	if err = a.Insert(1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if got, e := second.AsInt(); e != nil || got != 2 {
+		t.Fatalf("position 1: %v, %v", got, e)
+	}
+	if err = a.Append(4); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.At(0).Delete(); err != nil {
+		t.Fatal(err)
+	}
+	var values []int64
+	for i, node := range a.Elements() {
+		v, e := node.AsInt()
+		if e != nil || i != len(values) {
+			t.Fatal(i, e)
+		}
+		values = append(values, v)
+	}
+	if !slices.Equal(values, []int64{2, 3, 4}) {
+		t.Fatal(values)
+	}
+	if e := a.At(3).Set(5); !errors.Is(e, intact.ErrOutOfRange) {
+		t.Fatal(e)
+	}
+	if e := a.Insert(-1, 0); !errors.Is(e, intact.ErrOutOfRange) {
+		t.Fatal(e)
+	}
+	if _, e := a.At(true).Value(); !errors.Is(e, intact.ErrInvalidPath) {
+		t.Fatal(e)
+	}
+	if err = a.Rename("items"); err != nil {
+		t.Fatal(err)
+	}
+	if a.Exists() {
+		t.Fatal("old path still exists")
+	}
+	if size, e := d.At("items").Len(); size != 3 || e != nil {
+		t.Fatal(size, e)
 	}
 }
 
