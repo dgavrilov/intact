@@ -214,7 +214,11 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
   matching quote to escape it inside a quoted value.
 - Root keys before the first section are addressed directly: `At("key")`. Sections:
   `At("section", "key")`. Add an empty section with `At("name").Set(map[string]string{})`.
-- Duplicate keys or sections and a root key with the same name as a section are syntax errors.
+- Names are case-sensitive: `[A]` and `[a]` are different sections. Duplicate keys or sections and a
+  root key with the same name as a section are syntax errors.
+- A key in a container without keys and the keys of a new section copy the delimiter of the nearest
+  key in the document. The indentation is copied only between sections. A new section gets a blank
+  line before it when a blank line separates the last section from the entry above it.
 - A comment block immediately above a section header belongs to that header. A block after the last
   key belongs to its section if a blank line or the end of the file follows it. A new foot before a
   header gets a blank line after it. The root foot follows the last root key; with sections and no

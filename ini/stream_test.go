@@ -2,6 +2,7 @@ package ini_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,6 +25,9 @@ func TestErrorPosition(t *testing.T) {
 		{name: "section tail", src: "[名]  x", want: "1, column 6: invalid section tail"},
 		{name: "quote", src: "я= 'text", want: "1, column 4: unclosed quoted value"},
 		{name: "quote tail", src: `я="名" x`, want: "1, column 7: unexpected text after quote"},
+		{name: "duplicate in wide section", src: "[a]\n" + keyLines(20) + "k3=x", want: "22, column 1: duplicate key"},
+		{name: "wide root conflict", src: keyLines(20) + "[k17]", want: "21, column 2: duplicate section"},
+		{name: "key after wide section", src: keyLines(20) + "[s]\n" + keyLines(20) + "k19=x", want: "42, column 1: duplicate key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -33,6 +37,24 @@ func TestErrorPosition(t *testing.T) {
 				t.Fatalf("want syntax error containing %q, got %v", want, err)
 			}
 		})
+	}
+}
+
+func keyLines(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "k%d=v\n", i)
+	}
+	return b.String()
+}
+
+func TestWideSectionsKeepSeparateNames(t *testing.T) {
+	t.Parallel()
+	d := parse(t, keyLines(18)+"[a]\n"+keyLines(20)+"[b]\n"+keyLines(20))
+	n, err := d.At("b").Len()
+	must(t, err)
+	if n != 20 {
+		t.Fatalf("got %d keys", n)
 	}
 }
 

@@ -10,9 +10,11 @@ import (
 )
 
 // Edits follow source order. All offsets refer to the original document.
+// root is set only for mapping edits.
 type editor struct {
 	src, out []byte
 	pos      int
+	root     *core.Item
 }
 
 func newEditor(src []byte) editor {
@@ -44,12 +46,13 @@ func (w *editor) removeSection(section *core.Item) {
 
 func setMapping(src []byte, root *core.Item, c core.Change) ([]byte, error) {
 	w := newEditor(src)
+	w.root = root
 	fields, mapping := c.Value.(map[string]any)
 	if c.Target != nil {
 		if !mapping {
 			return nil, intact.ErrTypeMismatch
 		}
-		if err := w.replace(c.Target, fields, c.Target == root); err != nil {
+		if err := w.replace(c.Target, fields); err != nil {
 			return nil, err
 		}
 		return w.finish(), nil
@@ -103,13 +106,66 @@ type fieldStyle struct {
 	indent, sep, eol string
 }
 
+// style copies the key at index. Without one it copies the delimiter of the
+// nearest key in the document, and its indentation only from a container of
+// the same kind. The line break then comes from the parent. A nil parent is a
+// new section after all others; the caller sets its line break.
 func (w *editor) style(parent *core.Item, index int) fieldStyle {
-	if index < 0 {
-		return fieldStyle{sep: "=", eol: ending(w.src, layoutOf(parent).row)}
+	x, sameKind := w.nearest(parent, index)
+	s := fieldStyle{sep: "="}
+	if index >= 0 {
+		s.eol = ending(w.src, layoutOf(x).row)
+	} else if parent != nil {
+		s.eol = ending(w.src, layoutOf(parent).row)
 	}
-	x := parent.Children[index]
+	if x == nil {
+		return s
+	}
 	l := layoutOf(x)
-	return fieldStyle{indent: string(w.src[l.start:l.keyStart]), sep: string(w.src[l.keyEnd:x.Start]), eol: ending(w.src, l.row)}
+	s.sep = string(w.src[l.keyEnd:x.Start])
+	if sameKind {
+		s.indent = string(w.src[l.start:l.keyStart])
+	}
+	return s
+}
+
+// nearest searches the containers in source order: the root keys, then each
+// section. Earlier containers give their last key, later ones their first key.
+func (w *editor) nearest(parent *core.Item, index int) (*core.Item, bool) {
+	if index >= 0 {
+		return parent.Children[index], true
+	}
+	root := w.root
+	count := keyCount(root)
+	keys := func(i int) []*core.Item {
+		if i == 0 {
+			return root.Children[:count]
+		}
+		return root.Children[count+i-1].Children
+	}
+	total := len(root.Children) - count + 1
+	at := total
+	if parent == root {
+		at = 0
+	} else if parent != nil {
+		at = slices.Index(root.Children, parent) - count + 1
+	}
+	if at < total {
+		if k := keys(at); len(k) > 0 {
+			return k[len(k)-1], true
+		}
+	}
+	for i := at - 1; i >= 0; i-- {
+		if k := keys(i); len(k) > 0 {
+			return k[len(k)-1], (i == 0) == (at == 0)
+		}
+	}
+	for i := at + 1; i < total; i++ {
+		if k := keys(i); len(k) > 0 {
+			return k[0], at != 0
+		}
+	}
+	return nil, false
 }
 
 func (w *editor) startLine(eol string) {
@@ -148,23 +204,49 @@ func (w *editor) section(key string, fields map[string]any) error {
 	w.copyTo(len(w.src))
 	eol := ending(w.out, row{start: len(w.out)})
 	w.startLine(eol)
-	// Separate a trailing comment block from the new header.
-	if end := len(w.out) - 1; end >= 0 {
-		start := bytes.LastIndexByte(w.out[:end], '\n') + 1
-		if i := skip(w.out, start, end); i < end && marker(w.out[i]) {
-			w.out = append(w.out, eol...)
-		}
+	if w.separate() {
+		w.out = append(w.out, eol...)
 	}
 	w.out = append(w.out, '[')
 	w.out = append(w.out, key...)
 	w.out = append(w.out, ']')
 	w.endLine(eol)
+	style := w.style(nil, -1)
+	style.eol = eol
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		if err := w.field(fieldStyle{sep: "=", eol: eol}, name, fields[name]); err != nil {
+		if err := w.field(style, name, fields[name]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// separate reports whether a new header needs a blank line before it: after a
+// trailing comment block, which would else become its head, and where a blank
+// line separates the last existing section from a key or section above it.
+// A blank line after a file banner alone is not such evidence.
+func (w *editor) separate() bool {
+	end := len(w.out) - 1
+	if end < 0 {
+		return false
+	}
+	start := bytes.LastIndexByte(w.out[:end], '\n') + 1
+	if i := skip(w.out, start, end); i == end || w.out[i] == '\r' {
+		return false
+	} else if marker(w.out[i]) {
+		return true
+	}
+	sections := w.root.Children
+	if len(sections) < 2 || sections[len(sections)-1].Kind != intact.Object {
+		return false
+	}
+	first := layoutOf(sections[len(sections)-1]).first()
+	if first == 0 {
+		return false
+	}
+	prev := bytes.LastIndexByte(w.src[:first-1], '\n') + 1
+	i := skip(w.src, prev, first)
+	return i == first || w.src[i] == '\r' || w.src[i] == '\n'
 }
 
 func newKeys(parent *core.Item, fields map[string]any) []string {
@@ -192,7 +274,8 @@ func newKeys(parent *core.Item, fields map[string]any) []string {
 	return keys
 }
 
-func (w *editor) replace(parent *core.Item, fields map[string]any, root bool) error {
+func (w *editor) replace(parent *core.Item, fields map[string]any) error {
+	root := parent == w.root
 	count := keyCount(parent)
 	last := -1
 	for i, key := range parent.Keys[:count] {
@@ -246,7 +329,7 @@ func (w *editor) sections(root *core.Item, count int, fields map[string]any, add
 		if !ok {
 			return intact.ErrTypeMismatch
 		}
-		if err := w.replace(section, child, false); err != nil {
+		if err := w.replace(section, child); err != nil {
 			return err
 		}
 	}

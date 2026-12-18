@@ -32,8 +32,16 @@ type entry struct {
 	layout
 }
 
-func newEntry(r row, head []row) *entry {
-	e := &entry{layout: layout{row: r, last: r.next, head: head, comment: -1}}
+const chunkSize = 64
+
+// newEntry allocates entries in chunks.
+func (s *stream) newEntry(r row, head []row) *entry {
+	if len(s.entries) == 0 {
+		s.entries = make([]entry, chunkSize)
+	}
+	e := &s.entries[0]
+	s.entries = s.entries[1:]
+	*e = entry{layout: layout{row: r, last: r.next, head: head, comment: -1}}
 	e.item.Meta = &e.layout
 	e.item.From, e.item.To = e.first(), r.next
 	return e
