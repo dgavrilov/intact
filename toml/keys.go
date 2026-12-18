@@ -2,15 +2,40 @@ package toml
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
 	"github.com/dgavrilov/intact/toml/internal/parser"
 )
 
-type qualifiedKey struct {
-	parent *core.Item
-	name   string
+// Smaller tables find a key by a linear search.
+const keyIndexMin = 16
+
+// child returns the child of parent with the name, or nil.
+func child(parent *core.Item, name string) *core.Item {
+	m := info(parent)
+	if m.names == nil {
+		if len(parent.Keys) < keyIndexMin {
+			if i := slices.Index(parent.Keys, name); i >= 0 {
+				return parent.Children[i]
+			}
+			return nil
+		}
+		m.names = make(map[string]*core.Item, 2*len(parent.Keys))
+		for i, k := range parent.Keys {
+			m.names[k] = parent.Children[i]
+		}
+	}
+	return m.names[name]
+}
+
+func addChild(parent *core.Item, name string, n *core.Item) {
+	parent.Keys = append(parent.Keys, name)
+	parent.Children = append(parent.Children, n)
+	if m := info(parent); m.names != nil {
+		m.names[name] = n
+	}
 }
 
 type definition uint8
@@ -54,7 +79,7 @@ func (old definition) permits(next definition) bool {
 	}
 }
 
-func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, error) {
+func (s *stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, error) {
 	var end int
 	for it := expr.Key(); it.Next(); {
 		part := it.Node()
@@ -63,18 +88,16 @@ func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, err
 		if depth > core.MaxDepth {
 			return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
 		}
-		key := qualifiedKey{parent, string(part.Data)}
+		name := string(part.Data)
 		next := definitionOf(expr.Kind, it.IsLast())
-		node := s.keys[key]
+		node := child(parent, name)
 		switch {
 		case node == nil:
-			node = item(intact.Object)
+			node = s.item(intact.Object)
 			info(node).kind, info(node).depth = next, depth
-			parent.Keys = append(parent.Keys, key.name)
-			parent.Children = append(parent.Children, node)
-			s.keys[key] = node
+			addChild(parent, name, node)
 		case !info(node).kind.permits(next):
-			return nil, 0, s.errorAt(r.lo, intact.ErrSyntax, fmt.Sprintf("key %q already defined", key.name))
+			return nil, 0, s.errorAt(r.lo, intact.ErrSyntax, fmt.Sprintf("key %q already defined", name))
 		case next == explicitTable:
 			info(node).kind = next
 		}
@@ -86,7 +109,7 @@ func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, err
 			if depth == core.MaxDepth {
 				return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
 			}
-			child := item(intact.Object)
+			child := s.item(intact.Object)
 			info(child).depth = depth + 1
 			parent.Children = append(parent.Children, child)
 		}

@@ -2,7 +2,6 @@ package toml
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -14,30 +13,173 @@ import (
 	"github.com/dgavrilov/intact"
 )
 
-func quote(s string, style byte) []byte {
-	if style == '\'' && !strings.ContainsRune(s, '\'') {
-		literal := true
-		for _, r := range s {
-			if r < ' ' && r != '\t' || r == 0x7f {
-				literal = false
-				break
+func appendQuoted(dst []byte, s string, style byte) []byte {
+	if style == '\'' && literalSafe(s) {
+		dst = append(dst, '\'')
+		dst = append(dst, s...)
+		return append(dst, '\'')
+	}
+	return appendBasic(dst, s)
+}
+
+// literalSafe reports whether a literal string can hold s: a literal string
+// has no escapes, so it cannot hold its quote or control characters except tab.
+func literalSafe(s string) bool {
+	for i := range len(s) {
+		if b := s[i]; b == '\'' || b < ' ' && b != '\t' || b == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// appendBasic writes a basic string. It uses the escapes of encoding/json and
+// also escapes DEL, as TOML requires.
+func appendBasic(dst []byte, s string) []byte {
+	dst = append(dst, '"')
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		switch {
+		case b == '"' || b == '\\' || b < ' ' || b == 0x7f:
+			dst = appendEscape(dst, b)
+		case b == 0xe2 && i+2 < len(s) && s[i+1] == 0x80 && s[i+2]&^1 == 0xa8:
+			// U+2028 and U+2029, as encoding/json writes them.
+			dst = append(dst, '\\', 'u', '2', '0', '2', hexDigits[s[i+2]&1+8])
+			i += 2
+		default:
+			dst = append(dst, b)
+		}
+	}
+	return append(dst, '"')
+}
+
+const hexDigits = "0123456789abcdef"
+
+// appendEscape writes the escape of a quote, a backslash or a control character.
+func appendEscape(dst []byte, b byte) []byte {
+	switch b {
+	case '"', '\\':
+		return append(dst, '\\', b)
+	case '\b':
+		return append(dst, `\b`...)
+	case '\f':
+		return append(dst, `\f`...)
+	case '\n':
+		return append(dst, `\n`...)
+	case '\r':
+		return append(dst, `\r`...)
+	case '\t':
+		return append(dst, `\t`...)
+	}
+	return append(dst, '\\', 'u', '0', '0', hexDigits[b>>4], hexDigits[b&0xf])
+}
+
+// renderLike writes v in the style of the old value text where that style can
+// hold v: a multi-line string, an integer base, or the separator of a date-time.
+// The line break nl follows the opening delimiter of a multi-line string.
+func renderLike(old []byte, v any, nl string) ([]byte, error) {
+	switch x := v.(type) {
+	case string:
+		if bytes.HasPrefix(old, []byte(`"""`)) || bytes.HasPrefix(old, []byte(`'''`)) {
+			return appendMultiline(nil, old, x, nl), nil
+		}
+	case int64:
+		if len(old) > 2 && old[0] == '0' && x >= 0 {
+			if out, ok := appendBase(nil, old, x); ok {
+				return out, nil
 			}
 		}
-		if literal {
-			return []byte("'" + s + "'")
+	}
+	out, err := render(nil, v, old[0])
+	if err != nil {
+		return nil, err
+	}
+	switch v.(type) {
+	case time.Time, LocalDateTime:
+		// A date-time has the date in its first 10 bytes.
+		if len(old) > 10 && old[4] == '-' && isDecimalDigit(old[0]) && (old[10] == ' ' || old[10] == 't') {
+			out[10] = old[10]
 		}
 	}
-	// JSON string escapes are also valid in TOML basic strings, except that
-	// TOML additionally requires DEL to be escaped.
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s)
-	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
-	if bytes.IndexByte(b, 0x7f) >= 0 {
-		b = bytes.ReplaceAll(b, []byte{0x7f}, []byte(`\u007f`))
+	return out, nil
+}
+
+// appendBase writes x with the prefix of old and the case of its hexadecimal
+// digits. Separators are not kept. It reports false for a decimal old value.
+func appendBase(dst, old []byte, x int64) ([]byte, bool) {
+	var base int
+	switch old[1] {
+	case 'x':
+		base = 16
+	case 'o':
+		base = 8
+	case 'b':
+		base = 2
+	default:
+		return nil, false
 	}
-	return b
+	dst = append(dst, old[:2]...)
+	start := len(dst)
+	dst = strconv.AppendInt(dst, x, base)
+	if bytes.ContainsAny(old[2:], "ABCDEF") {
+		copy(dst[start:], bytes.ToUpper(dst[start:]))
+	}
+	return dst, true
+}
+
+// appendMultiline writes v as a multi-line string with the delimiter of old.
+// A literal string that cannot hold v becomes a basic one. The line breaks of v
+// are written as they are. A line break after the opening delimiter is not
+// part of the value: it is kept from old and added before a leading line break.
+func appendMultiline(dst, old []byte, v, nl string) []byte {
+	delim := `"""`
+	if old[0] == '\'' && multilineLiteralSafe(v) {
+		delim = `'''`
+	}
+	dst = append(dst, delim...)
+	if old[3] == '\r' || old[3] == '\n' || strings.HasPrefix(v, "\n") || strings.HasPrefix(v, "\r\n") {
+		dst = append(dst, nl...)
+	}
+	if delim == `'''` {
+		dst = append(dst, v...)
+	} else {
+		dst = appendMultilineBasic(dst, v)
+	}
+	return append(dst, delim...)
+}
+
+// multilineLiteralSafe reports whether a multi-line literal string can hold v.
+// A quote at the end would join the closing delimiter.
+func multilineLiteralSafe(v string) bool {
+	if strings.Contains(v, "'''") || strings.HasSuffix(v, "'") {
+		return false
+	}
+	for i := range len(v) {
+		b := v[i]
+		if b == '\r' && (i+1 == len(v) || v[i+1] != '\n') || b < ' ' && b != '\t' && b != '\n' && b != '\r' || b == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// appendMultilineBasic escapes backslashes, control characters except line
+// breaks and tab, and each quote that another quote or the closing delimiter follows.
+func appendMultilineBasic(dst []byte, v string) []byte {
+	for i := range len(v) {
+		b := v[i]
+		switch {
+		case b == '"' && (i+1 == len(v) || v[i+1] == '"'):
+			dst = append(dst, '\\', '"')
+		case b == '\n' || b == '\t' || b == '\r' && i+1 < len(v) && v[i+1] == '\n':
+			dst = append(dst, b)
+		case b == '\\' || b < ' ' || b == 0x7f:
+			dst = appendEscape(dst, b)
+		default:
+			dst = append(dst, b)
+		}
+	}
+	return dst
 }
 
 func keyText(key string, style byte) []byte {
@@ -45,7 +187,7 @@ func keyText(key string, style byte) []byte {
 		strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == "" {
 		return []byte(key)
 	}
-	return quote(key, style)
+	return appendQuoted(nil, key, style)
 }
 
 // Only the changed value is serialized. Objects in value position must stay
@@ -53,7 +195,7 @@ func keyText(key string, style byte) []byte {
 func render(dst []byte, v any, style byte) ([]byte, error) {
 	switch x := v.(type) {
 	case string:
-		return append(dst, quote(x, style)...), nil
+		return appendQuoted(dst, x, style), nil
 	case int64:
 		return strconv.AppendInt(dst, x, 10), nil
 	case bool:

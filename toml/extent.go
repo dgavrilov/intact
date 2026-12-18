@@ -9,7 +9,8 @@ import (
 // or the root. It returns the first and the last index of the explicit headers
 // in the subtree of n and their count. A subtree is one region when no other
 // header lies between its own ones.
-func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo, hi, count int) {
+// The chain holds the items that the steps of path select.
+func (s source) tables(root, n *core.Item, path []any, chain, headers []*core.Item) (lo, hi, count int) {
 	lo, hi = len(headers), -1
 	if m := info(n); m.row.hi != 0 {
 		lo, hi, count = int(m.index), int(m.index), 1
@@ -25,7 +26,8 @@ func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo
 			part = n.Keys[i]
 		}
 		path = append(path[:depth], part)
-		l, h, k := s.tables(root, c, path, headers)
+		chain = append(chain[:depth], c)
+		l, h, k := s.tables(root, c, path, chain, headers)
 		lo, hi, count = min(lo, l), max(hi, h), count+k
 		// Without a header of its own, a table is an implicit prefix: its
 		// new keys go to a section after the last region of its scope.
@@ -35,7 +37,7 @@ func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo
 		c.From = s.head(info(headers[l])).lo
 		c.To, _ = s.regionEnd(headers[h])
 		if n.Kind == intact.Object {
-			s.widen(root, n, i, path)
+			s.widen(root, n, i, path, chain)
 		}
 	}
 	return lo, hi, count
@@ -70,9 +72,9 @@ func (s source) inlineEntries(n *core.Item) {
 // addPair puts it as a pair: replacing a table by another value or deleting
 // the last element of an array of tables moves it there. A move that
 // reorders the keys of parent is rejected anyway and keeps the extent exact.
-func (s source) widen(root, parent *core.Item, i int, path []any) {
+func (s source) widen(root, parent *core.Item, i int, path []any, chain []*core.Item) {
 	n := parent.Children[i]
-	at := s.addPair(root, path, nil)[0].lo
+	at := s.addPairAt(root, chain[:len(path)-1], path, nil)[0].lo
 	if n.From <= at && at <= n.To {
 		return
 	}

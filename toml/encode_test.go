@@ -11,6 +11,40 @@ import (
 	"github.com/dgavrilov/intact/toml"
 )
 
+func TestSetKeepsValueStyle(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2000, 1, 2, 3, 4, 5, 0, time.UTC)
+	local := toml.LocalDateTime{LocalDate: toml.LocalDate{Year: 2001, Month: 2, Day: 3}}
+	for name, tc := range map[string]struct {
+		src  string
+		v    any
+		want string
+	}{
+		"basic multiline":       {"a = \"\"\"\nx\"\"\"\n", "p\nq", "a = \"\"\"\np\nq\"\"\"\n"},
+		"literal with CRLF":     {"a = '''\r\nx'''\r\n", "p\r\nq", "a = '''\r\np\r\nq'''\r\n"},
+		"leading line break":    {"a = '''x'''\n", "\np", "a = '''\n\np'''\n"},
+		"literal cannot hold":   {"a = '''x'''\n", "it'''s", "a = \"\"\"it'''s\"\"\"\n"},
+		"quotes and escapes":    {"a = \"\"\"x\"\"\"\n", "q\"\"\\\x01\tz\"", "a = \"\"\"q\\\"\"\\\\\\u0001\tz\\\"\"\"\"\n"},
+		"lone carriage return":  {"a = '''x'''\n", "a\rb", "a = \"\"\"a\\rb\"\"\"\n"},
+		"hexadecimal":           {"a = 0xAB\n", int64(255), "a = 0xFF\n"},
+		"binary":                {"a = 0b1\n", int64(5), "a = 0b101\n"},
+		"negative octal":        {"a = 0o7\n", int64(-5), "a = -5\n"},
+		"date-time with space":  {"a = 1979-05-27 07:32:00Z\n", at, "a = 2000-01-02 03:04:05Z\n"},
+		"local date-time t":     {"a = 1979-05-27t07:32:00\n", local, "a = 2001-02-03t00:00:00\n"},
+		"single-line unchanged": {"a = 'x'\n", "it's", "a = \"it's\"\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := parse(t, tc.src)
+			must(t, d.At("a").Set(tc.v))
+			exact(t, d, tc.want)
+			if got, err := d.At("a").Value(); err != nil || got != tc.v {
+				t.Fatalf("read back %#v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestNormalizeLocalTimeOwnership(t *testing.T) {
 	d := parse(t, "x=1")
 	clock := toml.LocalTime{Nanosecond: 500000000}

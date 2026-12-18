@@ -1,7 +1,6 @@
 package toml
 
 import (
-	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
 	"github.com/dgavrilov/intact/toml/internal/parser"
 )
@@ -21,13 +20,10 @@ type layout struct {
 	kind     definition
 	owner    *core.Item
 	entries  []*core.Item // assignments in physical order (including dotted ones)
+	names    map[string]*core.Item
 }
 
 func info(n *core.Item) *layout { return n.Meta.(*layout) }
-
-func item(kind intact.Kind) *core.Item {
-	return &core.Item{Kind: kind, Meta: &layout{}, Start: -1, End: -1}
-}
 
 func raw(n *parser.Node) span {
 	return span{int(n.Raw.Offset), int(n.Raw.Offset) + int(n.Raw.Length)}

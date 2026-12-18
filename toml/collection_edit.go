@@ -111,7 +111,7 @@ func (s source) set(root *core.Item, c core.Change) ([]byte, error) {
 	case n.Start < 0:
 		return s.replaceGroup(root, n, c.Path, c.Value)
 	}
-	text, err := render(nil, c.Value, s[n.Start])
+	text, err := renderLike(s[n.Start:n.End], c.Value, s.newline(n.Start))
 	if err != nil {
 		return nil, err
 	}
@@ -142,16 +142,34 @@ func inline(n *core.Item) bool {
 }
 
 func (s source) addPair(root *core.Item, path []any, value []byte) []patch {
-	owner, parent, scope := root, root, root
-	var prefix []byte
-	var anchor *core.Item
+	return s.addPairAt(root, parents(root, path), path, value)
+}
+
+// parents returns the items that the steps of path select, without the last step.
+func parents(root *core.Item, path []any) []*core.Item {
+	chain := make([]*core.Item, 0, len(path)-1)
+	parent := root
 	for _, part := range path[:len(path)-1] {
 		switch k := part.(type) {
 		case int:
 			parent = parent.Children[k]
-			scope = parent
 		case string:
 			parent = parent.Children[slices.Index(parent.Keys, k)]
+		}
+		chain = append(chain, parent)
+	}
+	return chain
+}
+
+// addPairAt adds a pair for path. The chain holds the items of the parents of path.
+func (s source) addPairAt(root *core.Item, chain []*core.Item, path []any, value []byte) []patch {
+	owner, parent, scope := root, root, root
+	var prefix []byte
+	var anchor *core.Item
+	for i, part := range path[:len(path)-1] {
+		parent = chain[i]
+		if _, ok := part.(int); ok {
+			scope = parent
 		}
 		if info(parent).row.hi != 0 {
 			owner, prefix = parent, nil
@@ -193,8 +211,18 @@ func (s source) addPair(root *core.Item, path []any, value []byte) []patch {
 
 // dottedSibling finds the last entry of list that defines parent with a dotted
 // key. It returns that entry and its precise prefix, including whitespace and quoting.
+// Keys and entries are in source order, so only keys inside the entries are checked.
 func (s source) dottedSibling(list []*core.Item, parent *core.Item) (*core.Item, []byte, bool) {
-	for _, k := range slices.Backward(info(parent).keys) {
+	if len(list) == 0 {
+		return nil, nil, false
+	}
+	keys := info(parent).keys
+	lo, hi := info(list[0]).row.lo, info(list[len(list)-1]).row.hi
+	last, _ := slices.BinarySearchFunc(keys, hi, func(k span, at int) int { return cmp.Compare(k.lo, at) })
+	for _, k := range slices.Backward(keys[:last]) {
+		if k.lo < lo {
+			break
+		}
 		i := slices.IndexFunc(list, func(e *core.Item) bool {
 			r := info(e).row
 			return r.lo <= k.lo && k.hi <= r.hi

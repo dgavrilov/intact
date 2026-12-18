@@ -20,7 +20,7 @@ func scalar(expr *parser.Node) (any, error) {
 		// The scanner has checked prefixes, separators and leading zeros.
 		v, err := strconv.ParseInt(string(b), 0, 64)
 		if err != nil {
-			return nil, parser.NewParserError(b, "invalid integer: %s", err)
+			return nil, parser.NewParserError(b, "integer outside int64")
 		}
 		return v, nil
 	case parser.Float:
@@ -28,9 +28,10 @@ func scalar(expr *parser.Node) (any, error) {
 		case "nan", "+nan", "-nan":
 			return math.NaN(), nil
 		}
+		// The scanner has checked the syntax, so only the range can fail.
 		v, err := strconv.ParseFloat(string(b), 64)
 		if err != nil {
-			return nil, parser.NewParserError(b, "invalid float: %s", err)
+			return nil, parser.NewParserError(b, "number outside float64")
 		}
 		return v, nil
 	case parser.LocalDate:

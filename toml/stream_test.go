@@ -2,6 +2,7 @@ package toml_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -71,6 +72,37 @@ func TestNumericLimits(t *testing.T) {
 	for _, n := range []string{"9223372036854775808", "-9223372036854775809", "1e400"} {
 		if _, err := toml.Parse([]byte("x=" + n)); !errors.Is(err, intact.ErrSyntax) {
 			t.Errorf("%s: got %v", n, err)
+		}
+	}
+}
+
+// More than keyIndexMin keys switch duplicate detection to a key index.
+func TestManyTables(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&src, "[t.s%d]\nk = %d\n", i, i)
+	}
+	if _, err := toml.Parse([]byte(src.String() + "[t.s7]\n")); !errors.Is(err, intact.ErrSyntax) {
+		t.Fatalf("duplicate table: got %v", err)
+	}
+	d := parse(t, src.String())
+	must(t, d.At("t", "s0", "new").Set(int64(1)))
+	out, err := d.Bytes()
+	must(t, err)
+	if !strings.HasPrefix(string(out), "[t.s0]\nk = 0\nnew = 1\n[t.s1]\n") {
+		t.Fatalf("new key is not in its table: %.40q", out)
+	}
+}
+
+func TestRangeErrors(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		"x = 9223372036854775808": "syntax error: TOML: line 1, column 5: integer outside int64",
+		"x = 1e400":               "syntax error: TOML: line 1, column 5: number outside float64",
+	} {
+		if _, err := toml.Parse([]byte(src)); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: got %v", src, err)
 		}
 	}
 }

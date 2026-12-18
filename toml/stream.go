@@ -13,7 +13,21 @@ import (
 
 type stream struct {
 	source
-	keys map[qualifiedKey]*core.Item
+	items   []core.Item
+	layouts []layout
+}
+
+const chunkSize = 64
+
+// item allocates the items and their layouts in chunks.
+func (s *stream) item(kind intact.Kind) *core.Item {
+	if len(s.items) == 0 {
+		s.items, s.layouts = make([]core.Item, chunkSize), make([]layout, chunkSize)
+	}
+	n, m := &s.items[0], &s.layouts[0]
+	s.items, s.layouts = s.items[1:], s.layouts[1:]
+	n.Kind, n.Meta, n.Start, n.End = kind, m, -1, -1
+	return n
 }
 
 func (s source) errorAt(offset int, kind error, message string) error {
@@ -36,8 +50,8 @@ func (s source) parseError(err error) error {
 }
 
 func readStream(src []byte) (*core.Item, error) {
-	s := stream{source: src, keys: make(map[qualifiedKey]*core.Item)}
-	root := item(intact.Object)
+	s := stream{source: src}
+	root := s.item(intact.Object)
 	root.Start, root.End = 0, len(src)
 	current := root
 	var p parser.Parser
@@ -73,11 +87,11 @@ func readStream(src []byte) (*core.Item, error) {
 		return nil, s.parseError(err)
 	}
 	info(root).previous = previous
-	s.tables(root, root, nil, headers)
+	s.tables(root, root, nil, nil, headers)
 	return root, nil
 }
 
-func (s stream) assignment(owner *core.Item, expr *parser.Node) (*core.Item, error) {
+func (s *stream) assignment(owner *core.Item, expr *parser.Node) (*core.Item, error) {
 	n, end, err := s.bind(owner, expr)
 	if err != nil {
 		return nil, err
@@ -94,7 +108,7 @@ var kinds = [...]intact.Kind{
 	parser.Array: intact.Array, parser.InlineTable: intact.Object,
 }
 
-func (s stream) value(n *core.Item, expr *parser.Node) error {
+func (s *stream) value(n *core.Item, expr *parser.Node) error {
 	n.Kind = kinds[expr.Kind]
 	if n.Kind != intact.Object && n.Kind != intact.Array {
 		v, err := scalar(expr)
@@ -109,7 +123,7 @@ func (s stream) value(n *core.Item, expr *parser.Node) error {
 
 // Containers lack a complete Raw range. Walk only punctuation and trivia
 // between parser-delimited tokens, including strings spanning multiple lines.
-func (s stream) container(n *core.Item, expr *parser.Node) error {
+func (s *stream) container(n *core.Item, expr *parser.Node) error {
 	previous := n.Start + 1
 	pos := s.trivia(previous)
 	for it := expr.Children(); it.Next(); {
@@ -124,7 +138,7 @@ func (s stream) container(n *core.Item, expr *parser.Node) error {
 			if info(n).depth == core.MaxDepth {
 				return s.errorAt(pos, intact.ErrUnsupported, "tree exceeds depth limit")
 			}
-			child = item(intact.Missing)
+			child = s.item(intact.Missing)
 			info(child).depth = info(n).depth + 1
 			child.Start = pos
 			if err := s.value(child, it.Node()); err != nil {
@@ -143,7 +157,7 @@ func (s stream) container(n *core.Item, expr *parser.Node) error {
 		}
 	}
 	if pos >= len(s.source) || s.source[pos] != ']' && s.source[pos] != '}' {
-		return fmt.Errorf("unresolved container boundary at byte %d", pos)
+		return s.errorAt(pos, intact.ErrSyntax, "unresolved container boundary")
 	}
 	n.End = pos + 1
 	return nil

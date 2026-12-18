@@ -99,7 +99,7 @@ func (s source) commentLines(r span) []string {
 	var lines []string
 	for i := r.lo; i < r.hi; i = s.after(i) {
 		marker := s.spaces(i)
-		lines = append(lines, string(bytes.Trim(s[marker+1:s.lineEnd(marker)], " \t")))
+		lines = append(lines, string(trimBlank(s[marker+1:s.lineEnd(marker)])))
 	}
 	return lines
 }
@@ -131,7 +131,7 @@ func (backend) Comments(src []byte, root *core.Item, _ []any, n *core.Item) (int
 	if m.row.hi != 0 {
 		c.Head = s.commentLines(s.head(m))
 		if r, ok := s.lineComment(m); ok && r.hi > r.lo {
-			c.Line = string(bytes.Trim(s[s.spaces(r.lo)+1:r.hi], " \t"))
+			c.Line = string(trimBlank(s[s.spaces(r.lo)+1 : r.hi]))
 		}
 	}
 	if r, ok := s.foot(root, n); ok {

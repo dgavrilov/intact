@@ -247,6 +247,14 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 ### TOML
 
 - Supports tables, dotted keys, inline tables and arrays of tables. There is no null.
+- Reads TOML 1.1.0, including line breaks and trailing commas in inline tables, `\e`, `\xHH` and
+  times without seconds. Written values use TOML 1.0 syntax only; TOML 1.1 syntax stays only where
+  the source has it.
+- `Set` keeps the style of the old value where that style can hold the new one. A multi-line string
+  stays multi-line; a literal string that cannot hold the value becomes a basic one. The line breaks
+  of the value are written as they are. A non-negative integer keeps its `0x`, `0o` or `0b` prefix
+  and the case of hexadecimal digits, but not `_` separators. A date-time keeps a space or `t` as
+  its separator.
 - The decoded UTF-8 document is limited to 64 MiB. A path can contain at most 256 keys and array
   indexes in total. Exceeding either limit returns `ErrUnsupported`.
 - Syntax errors report a one-based line and column. Columns count Unicode code points.
