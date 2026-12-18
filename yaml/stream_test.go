@@ -108,7 +108,7 @@ func TestStreamInvalid(t *testing.T) {
 	for i := 1; i < 17; i++ {
 		fmt.Fprintf(&expansion, "v%d: &a%d [*a%d, *a%d]\n", i, i, i-1, i-1)
 	}
-	for _, src := range []string{"a: [", "a: 1\n---\nb: [", "a: 1\n'a': 2", "a: &k foo\nb: {foo: 1, *k : 2}", "123: v", "? [a, b]\n: v", "a: *unknown", "a: &x [*x]", "x: &x 1\ny: &x [*x]", "v: !custom x", "v: 9223372036854775808", "a: !!timestamp 2023-02-29", "v: !!timestamp 2020-01-01T10:00:00.1234567891Z", "a\x00b", strings.Repeat("[", 257) + strings.Repeat("]", 257), expansion.String()} {
+	for _, src := range []string{"a: [", "a: 1\n---\nb: [", "a: 1\n'a': 2", "a: &k foo\nb: {foo: 1, *k : 2}", "123: v", "? [a, b]\n: v", "a: *unknown", "a: &x [*x]", "x: &x 1\ny: &x [*x]", "v: !custom x", "v: 9223372036854775808", "a: !!timestamp 2023-02-29", "v: !!timestamp 2020-01-01T10:00:00.1234567891Z", "a\x00b", strings.Repeat("[", 258) + strings.Repeat("]", 258), expansion.String()} {
 		if _, err := readStream([]byte(src)); err == nil {
 			t.Errorf("accepted %.60q", src)
 		}

@@ -9,8 +9,6 @@ import (
 	"github.com/dgavrilov/intact/internal/core"
 )
 
-const maxStreamBytes = 64 << 20
-
 type backend struct{}
 
 // Root keys and section names share one namespace. Each section has its own keys.
@@ -22,9 +20,6 @@ type stream struct {
 }
 
 func (backend) Parse(b []byte) (*core.Item, error) {
-	if len(b) > maxStreamBytes {
-		return nil, fmt.Errorf("%w: INI stream too large", intact.ErrUnsupported)
-	}
 	root := &core.Item{Kind: intact.Object, End: len(b), To: len(b), Meta: &layout{comment: -1}}
 	names := make(map[string]struct{})
 	s := stream{b: b, root: root, section: root, names: names, seen: names}

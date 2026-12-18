@@ -60,7 +60,7 @@ func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, err
 		part := it.Node()
 		r := raw(part)
 		depth := info(parent).depth + 1
-		if depth > maxTreeDepth {
+		if depth > core.MaxDepth {
 			return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
 		}
 		key := qualifiedKey{parent, string(part.Data)}
@@ -83,7 +83,7 @@ func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, err
 		end = r.hi
 		if next == arrayTable {
 			parent.Kind = intact.Array
-			if depth == maxTreeDepth {
+			if depth == core.MaxDepth {
 				return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
 			}
 			child := item(intact.Object)

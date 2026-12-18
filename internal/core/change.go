@@ -1,46 +1,14 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
-	"reflect"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
 )
-
-// Operation is a checked mutation. Only the exported operations reach a backend.
-type Operation uint8
-
-// Operations passed to Backend.Apply. Unexported values are resolved before that call.
-const (
-	OpSet Operation = iota + 1
-	OpDelete
-	OpRename
-	OpInsert
-	OpComments
-	opAppend
-	opHead
-	opLine
-	opFoot
-)
-
-// String returns the operation name used in diagnostics.
-func (op Operation) String() string {
-	names := [...]string{
-		OpSet: "set", OpDelete: "delete", OpRename: "rename", OpInsert: "insert",
-		OpComments: "comments", opAppend: "append", opHead: "head", opLine: "line", opFoot: "foot",
-	}
-	if op == 0 || int(op) >= len(names) {
-		return "unknown"
-	}
-	return names[op]
-}
 
 // Set replaces the value or adds one key to an existing mapping.
 func (n Node) Set(v any) error { return n.change(Change{Op: OpSet, Value: v}) }
@@ -86,16 +54,11 @@ func (n Node) change(c Change) error {
 	if n.d.active != nil {
 		return n.d.active.abort(intact.ErrTransaction)
 	}
-	if tx := n.d.tx; tx != nil {
-		if tx.closed {
-			return intact.ErrTransaction
-		}
-		if tx.failure != nil {
-			return tx.failure
-		}
+	if tx := n.d.tx; tx != nil && tx.failure != nil {
+		return tx.failure
 	}
 	if err := n.apply(c); err != nil {
-		return n.d.tx.abort(fmt.Errorf("%s %v: %w", c.Op, n.path, err))
+		return n.d.tx.abort(fmt.Errorf("%s %s: %w", c.Op, formatPath(n.path), err))
 	}
 	return nil
 }
@@ -113,8 +76,8 @@ func (n Node) apply(c Change) error {
 		if c.Op == OpDelete {
 			return nil
 		}
-		if c.Op == OpSet {
-			c.Parent, err = n.parent()
+		if c.Op == OpSet && c.Parent != nil {
+			err = nil
 		}
 	}
 	if err != nil {
@@ -125,12 +88,6 @@ func (n Node) apply(c Change) error {
 		return err
 	}
 	return n.d.commit(c)
-}
-
-// parent resolves the node that contains n.
-func (n Node) parent() (*Item, error) {
-	_, x, err := Node{d: n.d, path: n.path[:len(n.path)-1]}.resolve()
-	return x, err
 }
 
 // check validates c and converts it to an exported operation. It reports true when c changes nothing.
@@ -186,12 +143,15 @@ func checkInsert(c *Change) error {
 }
 
 func (n Node) checkComments(c *Change) (bool, error) {
-	old, err := n.Comments()
+	old, err := n.d.backend.Comments(n.d.text, n.d.root, c.Path, c.Target)
 	if err != nil {
-		return false, err
+		return false, classify("comments", err)
 	}
 	next := mergeComments(old, c)
-	if sameComments(next, old) {
+	if (c.Op == opLine || c.Op == OpComments) && next.Line == "" && old.Line == "" {
+		c.ClearLine = n.d.hasLineComment(c.Target)
+	}
+	if !c.ClearLine && sameComments(next, old) {
 		return true, nil
 	}
 	if badChange(old, next) {
@@ -200,6 +160,11 @@ func (n Node) checkComments(c *Change) (bool, error) {
 	c.Op = OpComments
 	c.Comments = next
 	return false, nil
+}
+
+func (d *Document) hasLineComment(x *Item) bool {
+	b, ok := d.backend.(interface{ HasLineComment([]byte, *Item) bool })
+	return ok && b.HasLineComment(d.text, x)
 }
 
 // mergeComments replaces the comment fields that c selects.
@@ -245,127 +210,4 @@ func (n Node) checkValue(c *Change) (bool, error) {
 		return false, intact.ErrUnsupported
 	}
 	return false, nil
-}
-
-func equalValue(x *Item, v any) bool {
-	switch x.Kind {
-	case intact.Object:
-		m, ok := v.(map[string]any)
-		if !ok || len(m) != len(x.Keys) {
-			return false
-		}
-		for i, key := range x.Keys {
-			child, found := m[key]
-			if !found || !equalValue(x.Children[i], child) {
-				return false
-			}
-		}
-		return true
-	case intact.Array:
-		a, ok := v.([]any)
-		if !ok || len(a) != len(x.Children) {
-			return false
-		}
-		for i, elem := range a {
-			if !equalValue(x.Children[i], elem) {
-				return false
-			}
-		}
-		return true
-	default:
-		return sameScalar(x.Scalar, v)
-	}
-}
-
-func sameScalar(a, b any) bool {
-	switch x := a.(type) {
-	case float64:
-		y, ok := b.(float64)
-		// TOML permits signed NaNs. Preserve their original spelling on a no-op,
-		// but treat a sign change on zero as an explicit edit.
-		return ok && (math.Float64bits(x) == math.Float64bits(y) || math.IsNaN(x) && math.IsNaN(y))
-	case time.Time:
-		y, ok := b.(time.Time)
-		return ok && x.Equal(y) && offset(x) == offset(y)
-	default:
-		return reflect.DeepEqual(a, b)
-	}
-}
-
-func offset(t time.Time) int {
-	_, seconds := t.Zone()
-	return seconds
-}
-
-// Limit recursive input from user-owned containers, including cyclic slices and maps.
-func normalize(v any, depth int) (any, error) {
-	if depth > 256 {
-		return nil, intact.ErrUnsupported
-	}
-	if v == nil {
-		return nil, nil //nolint:nilnil // a nil value is the null literal, not a missing result
-	}
-	if n, ok := v.(json.Number); ok {
-		return normalizeNumber(n)
-	}
-	x := reflect.ValueOf(v)
-	switch x.Kind() {
-	case reflect.String:
-		if !utf8.ValidString(x.String()) {
-			return nil, intact.ErrEncoding
-		}
-		return x.String(), nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return x.Int(), nil
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		u := x.Uint()
-		if u > math.MaxInt64 {
-			return nil, intact.ErrOutOfRange
-		}
-		return int64(u), nil
-	case reflect.Bool:
-		return x.Bool(), nil
-	case reflect.Float32, reflect.Float64:
-		return x.Float(), nil
-	case reflect.Array, reflect.Slice:
-		return normalizeList(x, depth)
-	case reflect.Map:
-		return normalizeMap(x, depth)
-	case reflect.Struct:
-		return v, nil
-	default:
-		return nil, intact.ErrUnsupported
-	}
-}
-
-func normalizeList(x reflect.Value, depth int) ([]any, error) {
-	a := make([]any, x.Len())
-	for i := range a {
-		elem, err := normalize(x.Index(i).Interface(), depth+1)
-		if err != nil {
-			return nil, err
-		}
-		a[i] = elem
-	}
-	return a, nil
-}
-
-func normalizeMap(x reflect.Value, depth int) (map[string]any, error) {
-	if x.Type().Key().Kind() != reflect.String {
-		return nil, intact.ErrTypeMismatch
-	}
-	m := make(map[string]any, x.Len())
-	it := x.MapRange()
-	for it.Next() {
-		k := it.Key().String()
-		if !utf8.ValidString(k) {
-			return nil, intact.ErrEncoding
-		}
-		elem, err := normalize(it.Value().Interface(), depth+1)
-		if err != nil {
-			return nil, err
-		}
-		m[k] = elem
-	}
-	return m, nil
 }

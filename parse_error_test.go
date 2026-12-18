@@ -25,7 +25,7 @@ func TestReadErrorContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.At("c").Len(); !errors.Is(err, intact.ErrTypeMismatch) || !strings.Contains(err.Error(), "len [c]") {
+	if _, err = d.At("c").Len(); !errors.Is(err, intact.ErrTypeMismatch) || !strings.Contains(err.Error(), `len ["c"]`) {
 		t.Fatal(err)
 	}
 }

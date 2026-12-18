@@ -10,11 +10,6 @@ import (
 	"github.com/dgavrilov/intact/jsonc/internal/parser"
 )
 
-const (
-	maxStreamBytes = 64 << 20
-	maxTreeDepth   = 256
-)
-
 type stream struct {
 	reader parser.Reader
 	src    []byte
@@ -25,9 +20,6 @@ func readStream(src []byte, strict bool) (*core.Item, error) {
 	s := stream{reader: parser.New(src, strict), src: src, format: "JSONC"}
 	if strict {
 		s.format = "JSON"
-	}
-	if len(src) > maxStreamBytes {
-		return nil, fmt.Errorf("%w: %s stream too large", intact.ErrUnsupported, s.format)
 	}
 	root, err := s.value(0)
 	if err != nil {
@@ -48,7 +40,7 @@ func (s *stream) at(offset int, err error) error {
 }
 
 func (s *stream) value(depth int) (*core.Item, error) {
-	if depth > maxTreeDepth {
+	if depth > core.MaxDepth {
 		return nil, s.at(s.reader.Position(), fmt.Errorf("%w: tree exceeds depth limit", intact.ErrUnsupported))
 	}
 	t, err := s.reader.Read()

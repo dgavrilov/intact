@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
 )
@@ -20,65 +19,10 @@ type Node struct {
 // At appends literal path components. Dots and slashes have no special meaning.
 func (n Node) At(path ...any) Node { return Node{d: n.d, path: slices.Concat(n.path, path)} }
 
-func (n Node) resolve() (parent, target *Item, err error) {
-	if err = n.d.ready(); err != nil {
-		return nil, nil, err
-	}
-	if n.d.tx != nil && n.d.tx.closed {
-		return nil, nil, intact.ErrTransaction
-	}
-	target = n.d.root
-	for _, step := range n.path {
-		parent = target
-		if target, err = child(parent, step); err != nil {
-			return parent, nil, err
-		}
-	}
-	return parent, target, nil
-}
-
-// child selects one path step below parent.
-func child(parent *Item, step any) (*Item, error) {
-	switch k := step.(type) {
-	case string:
-		return member(parent, k)
-	case int:
-		return element(parent, k)
-	default:
-		return nil, intact.ErrInvalidPath
-	}
-}
-
-func member(parent *Item, key string) (*Item, error) {
-	if !utf8.ValidString(key) {
-		return nil, intact.ErrInvalidPath
-	}
-	if parent.Kind != intact.Object {
-		return nil, intact.ErrTypeMismatch
-	}
-	i := slices.Index(parent.Keys, key)
-	if i < 0 {
-		return nil, intact.ErrNotFound
-	}
-	return parent.Children[i], nil
-}
-
-func element(parent *Item, index int) (*Item, error) {
-	if index < 0 {
-		return nil, intact.ErrOutOfRange
-	}
-	if parent.Kind != intact.Array {
-		return nil, intact.ErrTypeMismatch
-	}
-	if index >= len(parent.Children) {
-		return nil, intact.ErrOutOfRange
-	}
-	return parent.Children[index], nil
-}
 func (n Node) read() (*Item, error) {
 	_, x, err := n.resolve()
 	if err != nil {
-		return nil, fmt.Errorf("read %v: %w", n.path, err)
+		return nil, fmt.Errorf("read %v: %w", formatPath(n.path), err)
 	}
 	return x, nil
 }
@@ -102,11 +46,11 @@ func typed[T any](n Node, kind intact.Kind) (T, error) {
 		return zero, err
 	}
 	if _, overflow := x.Scalar.(json.Number); overflow && x.Kind == kind {
-		return zero, fmt.Errorf("read %v: %w", n.path, intact.ErrOutOfRange)
+		return zero, fmt.Errorf("read %v: %w", formatPath(n.path), intact.ErrOutOfRange)
 	}
 	v, ok := x.Scalar.(T)
 	if x.Kind != kind || !ok {
-		return zero, fmt.Errorf("read %v: %w", n.path, intact.ErrTypeMismatch)
+		return zero, fmt.Errorf("read %v: %w", formatPath(n.path), intact.ErrTypeMismatch)
 	}
 	return v, nil
 }
@@ -158,10 +102,10 @@ func (n Node) Decode(dst any) error {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrUnsupported, err)
+		return fmt.Errorf("decode %v: %w: %w", formatPath(n.path), intact.ErrUnsupported, err)
 	}
 	if err = json.Unmarshal(b, dst); err != nil {
-		return fmt.Errorf("decode %v: %w: %w", n.path, intact.ErrTypeMismatch, err)
+		return fmt.Errorf("decode %v: %w: %w", formatPath(n.path), intact.ErrTypeMismatch, err)
 	}
 	return nil
 }
@@ -173,7 +117,7 @@ func (n Node) Raw() ([]byte, error) {
 		return nil, err
 	}
 	if x.Start < 0 || x.End < x.Start || x.End > len(n.d.text) {
-		return nil, fmt.Errorf("raw %v: %w: value is not one token", n.path, intact.ErrUnsupported)
+		return nil, fmt.Errorf("raw %v: %w: value is not one token", formatPath(n.path), intact.ErrUnsupported)
 	}
 	return bytes.Clone(n.d.text[x.Start:x.End]), nil
 }
@@ -185,7 +129,7 @@ func (n Node) Len() (int, error) {
 		return 0, err
 	}
 	if x.Kind != intact.Object && x.Kind != intact.Array {
-		return 0, fmt.Errorf("len %v: %w", n.path, intact.ErrTypeMismatch)
+		return 0, fmt.Errorf("len %v: %w", formatPath(n.path), intact.ErrTypeMismatch)
 	}
 	return len(x.Children), nil
 }

@@ -48,13 +48,28 @@ func selectEncoding(data []byte, opts []intact.Option) (charset, error) {
 func (c charset) decode(data []byte) ([]byte, error) {
 	body := data[len(c.marker):]
 	switch c.id {
-	case intact.UTF16LE:
-		return decodeUTF16(body, binary.LittleEndian)
-	case intact.UTF16BE:
-		return decodeUTF16(body, binary.BigEndian)
+	case intact.UTF16LE, intact.UTF16BE:
+		// Every UTF-16 code unit becomes at least one UTF-8 byte.
+		if len(body)/2 > MaxDocumentBytes {
+			return nil, errTooLarge()
+		}
+		var text []byte
+		var err error
+		if c.id == intact.UTF16LE {
+			text, err = decodeUTF16(body, binary.LittleEndian)
+		} else {
+			text, err = decodeUTF16(body, binary.BigEndian)
+		}
+		if err == nil && len(text) > MaxDocumentBytes {
+			return nil, errTooLarge()
+		}
+		return text, err
 	}
 	if page, ok := codePages[c.id]; ok {
 		return page.decode(body)
+	}
+	if len(body) > MaxDocumentBytes {
+		return nil, errTooLarge()
 	}
 	if !utf8.Valid(body) {
 		return nil, intact.ErrEncoding
@@ -67,17 +82,23 @@ func (c charset) encode(text []byte) ([]byte, error) {
 		return nil, intact.ErrEncoding
 	}
 	if page, ok := codePages[c.id]; ok {
-		return page.encode(text)
+		return page.encode(text, reverseCodePages[c.id])
 	}
-	// In a Unicode source without a BOM, a leading U+FEFF reads back as a BOM.
-	if c.marker == nil && bytes.HasPrefix(text, []byte("\uFEFF")) {
-		return nil, fmt.Errorf("%w: leading U+FEFF reads as a byte order mark", intact.ErrEncoding)
-	}
+	body := text
 	switch c.id {
 	case intact.UTF16LE:
-		return encodeUTF16(text, binary.LittleEndian), nil
+		body = encodeUTF16(text, binary.LittleEndian)
 	case intact.UTF16BE:
-		return encodeUTF16(text, binary.BigEndian), nil
+		body = encodeUTF16(text, binary.BigEndian)
 	}
-	return text, nil
+	// Without a BOM, leading bytes that match any BOM would read back as one,
+	// for example U+FFFE in UTF-16LE gives the UTF-16BE mark.
+	if c.marker == nil {
+		for _, m := range markers {
+			if len(m) > 0 && bytes.HasPrefix(body, m) {
+				return nil, fmt.Errorf("%w: leading text reads as a byte order mark", intact.ErrEncoding)
+			}
+		}
+	}
+	return body, nil
 }

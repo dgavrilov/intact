@@ -9,10 +9,10 @@ import (
 	"github.com/dgavrilov/intact/yaml/internal/parser"
 )
 
+// YAML counts the root as level one.
 const (
-	maxStreamDepth = 256
+	maxStreamDepth = core.MaxDepth + 1
 	maxStreamNodes = 100_000
-	maxStreamBytes = 64 << 20
 )
 
 type streamReader struct {
@@ -33,9 +33,6 @@ type streamAnchor struct {
 func readStream(src []byte) (*core.Item, error) {
 	if bytes.IndexByte(src, 0) >= 0 {
 		return nil, fmt.Errorf("NUL in YAML source")
-	}
-	if len(src) > maxStreamBytes {
-		return nil, fmt.Errorf("%w: YAML stream too large", intact.ErrUnsupported)
 	}
 	r := streamReader{parser: parser.NewParser(), src: src, remaining: maxStreamNodes}
 	r.parser.SetInputString(src)

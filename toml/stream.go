@@ -11,11 +11,6 @@ import (
 	"github.com/dgavrilov/intact/toml/internal/parser"
 )
 
-const (
-	maxStreamBytes = 64 << 20
-	maxTreeDepth   = 256
-)
-
 type stream struct {
 	source
 	keys map[qualifiedKey]*core.Item
@@ -41,9 +36,6 @@ func (s source) parseError(err error) error {
 }
 
 func readStream(src []byte) (*core.Item, error) {
-	if len(src) > maxStreamBytes {
-		return nil, fmt.Errorf("%w: TOML stream too large", intact.ErrUnsupported)
-	}
 	s := stream{source: src, keys: make(map[qualifiedKey]*core.Item)}
 	root := item(intact.Object)
 	root.Start, root.End = 0, len(src)
@@ -67,7 +59,7 @@ func readStream(src []byte) (*core.Item, error) {
 			return nil, err
 		}
 		current = table
-		info(current).index = int32(len(headers)) //nolint:gosec // bounded by maxStreamBytes
+		info(current).index = int32(len(headers)) //nolint:gosec // bounded by core.MaxDocumentBytes
 		headers = append(headers, current)
 		width := 1
 		if expr.Kind == parser.ArrayTable {
@@ -129,7 +121,7 @@ func (s stream) container(n *core.Item, expr *parser.Node) error {
 				return err
 			}
 		} else {
-			if info(n).depth == maxTreeDepth {
+			if info(n).depth == core.MaxDepth {
 				return s.errorAt(pos, intact.ErrUnsupported, "tree exceeds depth limit")
 			}
 			child = item(intact.Missing)

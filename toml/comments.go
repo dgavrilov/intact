@@ -119,6 +119,11 @@ func (s source) lineComment(m *layout) (span, bool) {
 	return span{start, start}, at == len(s) || s[at] == '\r' || s[at] == '\n'
 }
 
+func (backend) HasLineComment(src []byte, n *core.Item) bool {
+	r, _ := source(src).lineComment(info(n))
+	return r.hi > r.lo
+}
+
 func (backend) Comments(src []byte, root *core.Item, _ []any, n *core.Item) (intact.Comments, error) {
 	s := source(src)
 	var c intact.Comments
@@ -176,7 +181,8 @@ func (s source) block(r span, lines []string, indent []byte) patch {
 	return patch{r, text}
 }
 
-func (s source) changeComments(root, n *core.Item, next intact.Comments) ([]byte, error) {
+func (s source) changeComments(root *core.Item, change *core.Change) ([]byte, error) {
+	n, next := change.Target, &change.Comments
 	old, err := (backend{}).Comments(s, root, nil, n)
 	if err != nil {
 		return nil, err
@@ -190,7 +196,7 @@ func (s source) changeComments(root, n *core.Item, next intact.Comments) ([]byte
 		}
 		edits = append(edits, e)
 	}
-	if old.Line != next.Line {
+	if change.ClearLine || old.Line != next.Line {
 		e, ok := s.lineEdit(m, next.Line)
 		if !ok {
 			return nil, intact.ErrUnsupported

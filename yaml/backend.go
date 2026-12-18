@@ -20,7 +20,7 @@ func (backend) Comments(src []byte, root *core.Item, path []any, item *core.Item
 
 func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error) {
 	if c.Op == core.OpComments {
-		return patchComments(src, root, c)
+		return patchComments(src, root, &c)
 	}
 	if err := checkTimes(c.Value); err != nil {
 		return nil, err

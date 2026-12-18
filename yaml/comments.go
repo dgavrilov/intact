@@ -8,8 +8,13 @@ import (
 	"github.com/dgavrilov/intact/internal/core"
 )
 
+func (backend) HasLineComment(_ []byte, n *core.Item) bool {
+	site, ok := n.Meta.(*streamSite)
+	return ok && len(site.line) != 0
+}
+
 // Core reparses the result and verifies comment ownership before commit.
-func patchComments(src []byte, root *core.Item, c core.Change) ([]byte, error) {
+func patchComments(src []byte, root *core.Item, c *core.Change) ([]byte, error) {
 	item := c.Target
 	old, err := streamComments(src, root, c.Path, item)
 	if err != nil {
@@ -29,7 +34,7 @@ func patchComments(src []byte, root *core.Item, c core.Change) ([]byte, error) {
 		}
 		out, cursor = replaceBlock(src, out, cursor, at, indent, site.head, want.Head, false)
 	}
-	if old.Line != want.Line {
+	if c.ClearLine || old.Line != want.Line {
 		out, cursor, err = patchLine(src, out, cursor, item, item == root, want.Line)
 		if err != nil {
 			return nil, err

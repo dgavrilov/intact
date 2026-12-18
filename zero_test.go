@@ -48,11 +48,11 @@ func TestZeroDocument(t *testing.T) {
 	if err := d.Edit(func(jsonc.Node) error { return nil }); !errors.Is(err, intact.ErrInvalidPath) {
 		t.Fatal(err)
 	}
-	if out, err := d.Bytes(); err != nil || len(out) != 0 || d.Modified() {
+	if out, err := d.Bytes(); !errors.Is(err, intact.ErrInvalidPath) || out != nil || d.Modified() {
 		t.Fatalf("bytes %q, %v", out, err)
 	}
 	var buf bytes.Buffer
-	if n, err := d.WriteTo(&buf); n != 0 || err != nil {
+	if n, err := d.WriteTo(&buf); n != 0 || !errors.Is(err, intact.ErrInvalidPath) {
 		t.Fatal(n, err)
 	}
 }

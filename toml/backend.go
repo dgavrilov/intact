@@ -15,7 +15,7 @@ func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error)
 	case core.OpRename:
 		return s.rename(c.Target, c.Name)
 	case core.OpComments:
-		return s.changeComments(root, c.Target, c.Comments)
+		return s.changeComments(root, &c)
 	case core.OpInsert:
 		return s.insert(c.Target, c.Index, c.Value)
 	case core.OpDelete:

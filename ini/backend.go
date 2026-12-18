@@ -9,7 +9,7 @@ func (backend) Apply(src []byte, root *core.Item, c core.Change) ([]byte, error)
 	x := c.Target
 	switch c.Op {
 	case core.OpComments:
-		return changeComments(src, root, x, c.Comments)
+		return changeComments(src, root, &c)
 	case core.OpRename:
 		if !validKey(c.Name, x.Kind == intact.Object) {
 			return nil, intact.ErrInvalidPath

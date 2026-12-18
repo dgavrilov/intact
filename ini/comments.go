@@ -39,6 +39,10 @@ func (backend) Comments(src []byte, _ *core.Item, _ []any, x *core.Item) (intact
 	return readComments(src, layoutOf(x)), nil
 }
 
+func (backend) HasLineComment(_ []byte, n *core.Item) bool {
+	return layoutOf(n).comment >= 0
+}
+
 func block(src []byte, rows []row, lines []string, indent, eol string, final bool) string {
 	var out strings.Builder
 	for i, text := range lines {
@@ -65,7 +69,8 @@ func block(src []byte, rows []row, lines []string, indent, eol string, final boo
 	return out.String()
 }
 
-func changeComments(src []byte, root, x *core.Item, c intact.Comments) ([]byte, error) {
+func changeComments(src []byte, root *core.Item, change *core.Change) ([]byte, error) {
+	x, c := change.Target, &change.Comments
 	l := layoutOf(x)
 	old := readComments(src, l)
 	eol := ending(src, l.row)
@@ -83,7 +88,7 @@ func changeComments(src []byte, root, x *core.Item, c intact.Comments) ([]byte, 
 			return nil, err
 		}
 	}
-	if c.Line != old.Line {
+	if change.ClearLine || c.Line != old.Line {
 		src = setLine(src, l, c.Line)
 	}
 	if !slices.Equal(c.Head, old.Head) {

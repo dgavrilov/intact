@@ -151,6 +151,10 @@ func footComments(src []byte, n *core.Item) []comment {
 	return foot
 }
 
+func (b backend) HasLineComment(src []byte, n *core.Item) bool {
+	return !b.strict && lineComment(src, n).end != 0
+}
+
 func (b backend) Comments(src []byte, _ *core.Item, _ []any, n *core.Item) (intact.Comments, error) {
 	var result intact.Comments
 	if !b.strict {
@@ -182,7 +186,8 @@ func (w *commentEdit) write(start, end int, text string) {
 
 // Replace only comment bodies where possible, keeping each original marker,
 // padding and line ending. Detached comments are outside the patch ranges.
-func setComments(src []byte, n *core.Item, want intact.Comments) ([]byte, error) {
+func setComments(src []byte, change *core.Change) ([]byte, error) {
+	n, want := change.Target, &change.Comments
 	w := &commentEdit{src: src}
 	head, foot, line := headComments(src, n), footComments(src, n), lineComment(src, n)
 	if err := w.update(head, want.Head, false); err != nil {
@@ -194,11 +199,13 @@ func setComments(src []byte, n *core.Item, want intact.Comments) ([]byte, error)
 	if len(want.Head) > len(head) {
 		w.addHead(n, want.Head[len(head):])
 	}
-	if err := w.setLine(n, line, want.Line); err != nil {
-		return nil, err
+	if change.ClearLine || want.Line != line.text(src) {
+		if err := w.setLine(n, line, want.Line); err != nil {
+			return nil, err
+		}
 	}
 	if len(want.Foot) > len(foot) {
-		if err := w.addFoot(n, foot, line, want); err != nil {
+		if err := w.addFoot(n, foot, line, *want); err != nil {
 			return nil, err
 		}
 	}
@@ -255,9 +262,6 @@ func (w *commentEdit) setLine(n *core.Item, line comment, value string) error {
 			lines = []string{value}
 		}
 		return w.update([]comment{line}, lines, true)
-	}
-	if value == "" {
-		return nil
 	}
 	pos := linePos(w.src, n)
 	switch {

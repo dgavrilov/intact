@@ -65,14 +65,19 @@ one format cannot be passed where another format is expected:
   later edits.
 - `New(opts ...intact.Option) (*Document, error)` creates an empty mapping.
 - Only `Parse` and `New` create a usable document. A zero `Document` or `Node` does not panic: reads
-  report `Missing`, other calls return `ErrInvalidPath`, and `Bytes` returns no bytes.
+  report `Missing` or `false`. Methods that return an error, including `Bytes` and `WriteTo`,
+  return `ErrInvalidPath` without writing any bytes.
+- The decoded UTF-8 document, excluding its BOM, is limited to 64 MiB. A path in the document
+  can contain up to 256 keys and array indexes in total. Exceeding either limit returns
+  `ErrUnsupported`.
 - `Bytes() ([]byte, error)` returns an independent copy in the original encoding.
   `WriteTo(io.Writer) (int64, error)` writes the same bytes.
 - `Modified() bool` compares the current bytes with the original. `Bytes` and `WriteTo` do not reset
   it.
 - `Encoding() intact.Encoding` and `HasBOM() bool` describe the source.
 
-A document is not safe for concurrent use.
+A document is not safe for concurrent use, including concurrent reads: reads can update an
+internal key index.
 
 ### Paths
 
@@ -83,6 +88,7 @@ dots, slashes and stars have no special meaning. A non-negative `int` is a zero-
 A node stores a path, not a value. It resolves against the current document on every access. An
 index is a position, not an item identity: after `Insert(0, …)`, `At(1)` selects the item that was
 at position 0.
+Errors show literal keys in quotes and indexes as numbers: `["0"]` is a key and `[0]` is an index.
 
 ### Encodings
 
@@ -164,7 +170,8 @@ Every edit is parsed again and checked before it is published. A failed check re
 ### Comments
 
 Comment text is returned and accepted without markers (`#`, `;`, `//`, `/* */`). Existing markers
-and padding are kept when a comment changes.
+and padding are kept when a comment changes. `SetLineComment("")` and `SetComments` with an empty
+`Line` also remove a same-line marker without text, such as `x = 1 #`; other comment edits keep it.
 
 - A same-line comment and the contiguous block directly above an entry belong to that entry.
 - A blank line breaks ownership. Detached and ambiguous comments are kept.

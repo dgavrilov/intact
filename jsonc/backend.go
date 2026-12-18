@@ -35,7 +35,7 @@ func (b backend) Apply(src []byte, _ *core.Item, c core.Change) ([]byte, error) 
 		return remove(src, c.Parent, c.Target), nil
 	case core.OpComments:
 		if !b.strict {
-			return setComments(src, c.Target, c.Comments)
+			return setComments(src, &c)
 		}
 	}
 	return nil, intact.ErrUnsupported
