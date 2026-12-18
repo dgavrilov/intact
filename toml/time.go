@@ -3,11 +3,10 @@
 package toml
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/dgavrilov/intact/toml/internal/parser"
 )
 
 // LocalDate represents a calendar day without a time zone.
@@ -29,14 +28,14 @@ func (d LocalDate) String() string {
 
 // MarshalText returns the TOML representation of d.
 func (d LocalDate) MarshalText() ([]byte, error) {
-	return []byte(d.String()), nil
+	return renderLocalDate(nil, d)
 }
 
 // UnmarshalText parses a TOML local date into d.
 func (d *LocalDate) UnmarshalText(b []byte) error {
 	res, err := parseLocalDate(b)
 	if err != nil {
-		return err
+		return errors.New(err.Error())
 	}
 	*d = res
 	return nil
@@ -71,17 +70,14 @@ func (d LocalTime) String() string {
 
 // MarshalText returns the TOML representation of d.
 func (d LocalTime) MarshalText() ([]byte, error) {
-	return []byte(d.String()), nil
+	return renderLocalTime(nil, d)
 }
 
 // UnmarshalText parses a TOML local time into d.
 func (d *LocalTime) UnmarshalText(b []byte) error {
-	res, left, err := parseLocalTime(b)
-	if err == nil && len(left) != 0 {
-		err = parser.NewParserError(left, "extra characters at the end of a local time")
-	}
+	res, err := parseLocalTimeText(b)
 	if err != nil {
-		return err
+		return errors.New(err.Error())
 	}
 	*d = res
 	return nil
@@ -105,17 +101,14 @@ func (d LocalDateTime) String() string {
 
 // MarshalText returns the TOML representation of d.
 func (d LocalDateTime) MarshalText() ([]byte, error) {
-	return []byte(d.String()), nil
+	return renderLocalDateTime(nil, d)
 }
 
 // UnmarshalText parses a TOML local date-time into d.
 func (d *LocalDateTime) UnmarshalText(b []byte) error {
-	res, left, err := parseLocalDateTime(b)
-	if err == nil && len(left) != 0 {
-		err = parser.NewParserError(left, "extra characters at the end of a local date time")
-	}
+	res, err := parseLocalDateTimeText(b)
 	if err != nil {
-		return err
+		return errors.New(err.Error())
 	}
 	*d = res
 	return nil

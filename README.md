@@ -230,6 +230,9 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 ### TOML
 
 - Supports tables, dotted keys, inline tables and arrays of tables. There is no null.
+- The decoded UTF-8 document is limited to 64 MiB. A path can contain at most 256 keys and
+  array indexes in total. Exceeding either limit returns `ErrUnsupported`.
+- Syntax errors report a one-based line and column. Columns count Unicode code points.
 - `Value` returns `toml.LocalDate`, `toml.LocalTime` or `toml.LocalDateTime` for values without a
   time zone, and `time.Time` for dates with a time zone. Use the types from
   `github.com/dgavrilov/intact/toml` instead of `go-toml/v2` when setting or inspecting local

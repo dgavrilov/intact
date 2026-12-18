@@ -2,6 +2,7 @@ package toml_test
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -9,6 +10,35 @@ import (
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/toml"
 )
+
+func TestNormalizeLocalTimeOwnership(t *testing.T) {
+	d := parse(t, "x=1")
+	clock := toml.LocalTime{Nanosecond: 500000000}
+	clocks := []any{clock}
+	input := map[string]any{"clock": clock, "clocks": clocks}
+	must(t, d.At("x").Set(input))
+	if input["clock"] != clock || clocks[0] != clock {
+		t.Fatalf("Set normalized caller's data: %#v", input)
+	}
+	clock.Precision = 1
+	for _, path := range [][]any{{"x", "clock"}, {"x", "clocks", 0}} {
+		got, err := d.At(path...).Value()
+		must(t, err)
+		if got != clock {
+			t.Fatalf("%v: got %#v, want %#v", path, got, clock)
+		}
+	}
+}
+
+func TestInsertLossyLocalTime(t *testing.T) {
+	d := parse(t, "x=[]")
+	clock := toml.LocalTime{Nanosecond: 1, Precision: 8}
+	err := d.At("x").Insert(0, clock)
+	if !errors.Is(err, intact.ErrOutOfRange) {
+		t.Fatalf("got %v, want ErrOutOfRange", err)
+	}
+	exact(t, d, "x=[]")
+}
 
 func TestRenderValues(t *testing.T) {
 	date := toml.LocalDate{Year: 2026, Month: 12, Day: 16}

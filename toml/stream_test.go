@@ -1,11 +1,100 @@
 package toml_test
 
 import (
+	"errors"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dgavrilov/intact"
+	"github.com/dgavrilov/intact/toml"
 )
+
+func TestErrorPosition(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, pos string }{
+		{"a=1\r\n\"я\" = ?", "line 2, column 7"},
+		{"a=1\n  a=2", "line 2, column 3"},
+		{"x=2023-02-29", "line 1, column 11"},
+		{"x=[1,", "line 1, column 6"},
+	} {
+		_, err := toml.Parse([]byte(tc.src))
+		if !errors.Is(err, intact.ErrSyntax) || !strings.Contains(err.Error(), tc.pos) {
+			t.Errorf("%q: want syntax error at %s, got %v", tc.src, tc.pos, err)
+		}
+	}
+}
+
+func TestTreeDepth(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{
+		strings.Repeat("x.", 255) + "x=1",
+		"x=" + strings.Repeat("[", 255) + "1" + strings.Repeat("]", 255),
+		"[[" + strings.Repeat("x.", 253) + "x]]\ny=1",
+	} {
+		d := parse(t, src)
+		v, err := d.At().Value()
+		must(t, err)
+		must(t, d.At().Set(v))
+		exact(t, d, src)
+	}
+	for _, src := range []string{
+		strings.Repeat("x.", 256) + "x=1",
+		"x=" + strings.Repeat("[", 256) + "1" + strings.Repeat("]", 256),
+		"x=" + strings.Repeat("[", 257) + strings.Repeat("]", 257),
+		"[[" + strings.Repeat("x.", 254) + "x]]\ny=1",
+		"[a]\nb={" + strings.Repeat("x.", 254) + "x=1}",
+	} {
+		if _, err := toml.Parse([]byte(src)); !errors.Is(err, intact.ErrUnsupported) {
+			t.Errorf("expected depth error, got %v", err)
+		}
+	}
+}
+
+func TestNumericLimits(t *testing.T) {
+	t.Parallel()
+	const src = "x=[-9223372036854775808,9223372036854775807,-0.0]"
+	d := parse(t, src)
+	for i, want := range []int64{math.MinInt64, math.MaxInt64} {
+		got, err := d.At("x", i).AsInt()
+		must(t, err)
+		if got != want {
+			t.Fatalf("got %d, want %d", got, want)
+		}
+	}
+	v, err := d.At("x", 2).Value()
+	must(t, err)
+	if f, ok := v.(float64); !ok || !math.Signbit(f) {
+		t.Fatalf("lost negative zero: %v", v)
+	}
+	for _, n := range []string{"9223372036854775808", "-9223372036854775809", "1e400"} {
+		if _, err := toml.Parse([]byte("x=" + n)); !errors.Is(err, intact.ErrSyntax) {
+			t.Errorf("%s: got %v", n, err)
+		}
+	}
+}
+
+func TestNestedTableEdits(t *testing.T) {
+	t.Parallel()
+	const first = "[[a]]\n[[a.b]]\nx=1\n"
+	const second = "[[a]]\r\n[[a.b]]\r\nx=2 # keep\r\n"
+	d := parse(t, first+second)
+	b := d.At("a", 1, "b")
+	must(t, b.Append(map[string]int{"x": 3}))
+	must(t, b.At(0, "x").Rename("y"))
+	must(t, b.At(1).Delete())
+	exact(t, d, first+"[[a]]\r\n[[a.b]]\r\ny=2 # keep\r\n")
+}
+
+func TestInlineTableTrivia(t *testing.T) {
+	t.Parallel()
+	const src = "a={x=1, y=2,\r\n # head\n z=3, # tail\r\n}\n"
+	d := parse(t, src)
+	must(t, d.At("a", "y").Set(4))
+	must(t, d.At("a", "z").Rename("k"))
+	exact(t, d, "a={x=1, y=4,\r\n # head\n k=3, # tail\r\n}\n")
+}
 
 func TestNativeValues(t *testing.T) {
 	const src = "x=[1979-05-27, 07:32:00, 1979-05-27 07:32:00, 1979-05-27T07:32:00Z, 0xFE, 1_000, true]"

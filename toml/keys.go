@@ -23,11 +23,6 @@ const (
 	assignedValue
 )
 
-type binding struct {
-	node *core.Item
-	kind definition
-}
-
 func definitionOf(kind parser.Kind, last bool) definition {
 	if kind == parser.KeyValue {
 		if last {
@@ -63,30 +58,39 @@ func (s stream) bind(parent *core.Item, expr *parser.Node) (*core.Item, int, err
 	var end int
 	for it := expr.Key(); it.Next(); {
 		part := it.Node()
+		r := raw(part)
+		depth := info(parent).depth + 1
+		if depth > maxTreeDepth {
+			return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
+		}
 		key := qualifiedKey{parent, string(part.Data)}
 		next := definitionOf(expr.Kind, it.IsLast())
-		b, exists := s.keys[key]
+		node := s.keys[key]
 		switch {
-		case !exists:
-			b = binding{item(intact.Object), next}
+		case node == nil:
+			node = item(intact.Object)
+			info(node).kind, info(node).depth = next, depth
 			parent.Keys = append(parent.Keys, key.name)
-			parent.Children = append(parent.Children, b.node)
-			s.keys[key] = b
-		case !b.kind.permits(next):
-			return nil, 0, fmt.Errorf("TOML: key %q already defined at byte %d", key.name, part.Raw.Offset)
+			parent.Children = append(parent.Children, node)
+			s.keys[key] = node
+		case !info(node).kind.permits(next):
+			return nil, 0, s.errorAt(r.lo, intact.ErrSyntax, fmt.Sprintf("key %q already defined", key.name))
 		case next == explicitTable:
-			b.kind = next
-			s.keys[key] = b
+			info(node).kind = next
 		}
-		parent = b.node
-		r := raw(part)
+		parent = node
 		info(parent).keys = append(info(parent).keys, r)
 		end = r.hi
 		if next == arrayTable {
 			parent.Kind = intact.Array
-			parent.Children = append(parent.Children, item(intact.Object))
+			if depth == maxTreeDepth {
+				return nil, 0, s.errorAt(r.lo, intact.ErrUnsupported, "tree exceeds depth limit")
+			}
+			child := item(intact.Object)
+			info(child).depth = depth + 1
+			parent.Children = append(parent.Children, child)
 		}
-		if b.kind == arrayTable {
+		if info(parent).kind == arrayTable {
 			parent = parent.Children[len(parent.Children)-1]
 		}
 	}

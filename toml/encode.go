@@ -67,11 +67,7 @@ func render(dst []byte, v any, style byte) ([]byte, error) {
 	case LocalTime:
 		return renderLocalTime(dst, x)
 	case LocalDateTime:
-		b, err := renderLocalDate(dst, x.LocalDate)
-		if err != nil {
-			return nil, err
-		}
-		return renderLocalTime(append(b, 'T'), x.LocalTime)
+		return renderLocalDateTime(dst, x)
 	case []any:
 		return renderArray(dst, x)
 	case map[string]any:
@@ -121,55 +117,43 @@ func renderLocalDate(dst []byte, x LocalDate) ([]byte, error) {
 	return append(dst, x.String()...), nil
 }
 
-// Normalize gives local times the precision a reparse reports. Precision 0
-// selects the fewest digits that keep the nanoseconds. A smaller precision
-// that drops nonzero digits is out of range.
+// Normalize gives local times the precision a reparse reports. The core
+// already copied the caller's containers, so normalize their values in place.
 func (backend) Normalize(v any) (any, error) {
-	switch x := v.(type) {
-	case []any:
-		out := make([]any, len(x))
-		for i, elem := range x {
-			n, err := backend{}.Normalize(elem)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = n
-		}
-		return out, nil
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, elem := range x {
-			n, err := backend{}.Normalize(elem)
-			if err != nil {
-				return nil, err
-			}
-			out[k] = n
-		}
-		return out, nil
-	case LocalTime:
-		return normalizeClock(x)
-	case LocalDateTime:
-		clock, err := normalizeClock(x.LocalTime)
-		x.LocalTime = clock
-		return x, err
-	}
-	return v, nil
+	return normalizePrecision(v), nil
 }
 
-func normalizeClock(x LocalTime) (LocalTime, error) {
-	if x.Nanosecond <= 0 || x.Nanosecond > 999999999 || x.Precision < 0 || x.Precision > 9 {
-		return x, nil
+func normalizePrecision(v any) any {
+	switch x := v.(type) {
+	case []any:
+		for i, elem := range x {
+			x[i] = normalizePrecision(elem)
+		}
+	case map[string]any:
+		for k, elem := range x {
+			x[k] = normalizePrecision(elem)
+		}
+	case LocalTime:
+		if x.Precision == 0 && x.Nanosecond > 0 {
+			x.Precision = fractionalDigits(x.Nanosecond)
+			return x
+		}
+	case LocalDateTime:
+		if x.Precision == 0 && x.Nanosecond > 0 {
+			x.Precision = fractionalDigits(x.Nanosecond)
+			return x
+		}
 	}
+	return v
+}
+
+func fractionalDigits(ns int) int {
 	digits := 9
-	for n := x.Nanosecond; n%10 == 0; n /= 10 {
+	for ns > 0 && ns%10 == 0 {
 		digits--
+		ns /= 10
 	}
-	if x.Precision == 0 {
-		x.Precision = digits
-	} else if x.Precision < digits {
-		return x, fmt.Errorf("%w: precision %d drops nanoseconds", intact.ErrOutOfRange, x.Precision)
-	}
-	return x, nil
+	return digits
 }
 
 func renderLocalTime(dst []byte, x LocalTime) ([]byte, error) {
@@ -177,7 +161,18 @@ func renderLocalTime(dst []byte, x LocalTime) ([]byte, error) {
 		x.Second < 0 || x.Second > 59 || x.Nanosecond < 0 || x.Nanosecond > 999999999 {
 		return nil, intact.ErrOutOfRange
 	}
+	if x.Precision > 0 && x.Nanosecond > 0 && x.Precision < fractionalDigits(x.Nanosecond) {
+		return nil, fmt.Errorf("%w: precision %d drops nanoseconds", intact.ErrOutOfRange, x.Precision)
+	}
 	return append(dst, x.String()...), nil
+}
+
+func renderLocalDateTime(dst []byte, x LocalDateTime) ([]byte, error) {
+	b, err := renderLocalDate(dst, x.LocalDate)
+	if err != nil {
+		return nil, err
+	}
+	return renderLocalTime(append(b, 'T'), x.LocalTime)
 }
 
 func renderArray(dst []byte, values []any) ([]byte, error) {

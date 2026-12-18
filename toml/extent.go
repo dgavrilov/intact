@@ -1,8 +1,6 @@
 package toml
 
 import (
-	"slices"
-
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
 )
@@ -14,8 +12,9 @@ import (
 func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo, hi, count int) {
 	lo, hi = len(headers), -1
 	if m := info(n); m.row.hi != 0 {
-		lo, hi, count = m.index, m.index, 1
+		lo, hi, count = int(m.index), int(m.index), 1
 	}
+	depth := len(path)
 	for i, c := range n.Children {
 		if c.Start >= 0 {
 			s.entry(c)
@@ -25,8 +24,8 @@ func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo
 		if n.Kind == intact.Object {
 			part = n.Keys[i]
 		}
-		p := append(slices.Clip(path), part)
-		l, h, k := s.tables(root, c, p, headers)
+		path = append(path[:depth], part)
+		l, h, k := s.tables(root, c, path, headers)
 		lo, hi, count = min(lo, l), max(hi, h), count+k
 		// Without a header of its own, a table is an implicit prefix: its
 		// new keys go to a section after the last region of its scope.
@@ -36,7 +35,7 @@ func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo
 		c.From = s.head(info(headers[l])).lo
 		c.To, _ = s.regionEnd(headers[h])
 		if n.Kind == intact.Object {
-			s.widen(root, n, i, p)
+			s.widen(root, n, i, path)
 		}
 	}
 	return lo, hi, count
@@ -48,12 +47,11 @@ func (s source) tables(root, n *core.Item, path []any, headers []*core.Item) (lo
 // the line break are its own.
 func (s source) entry(n *core.Item) {
 	m := info(n)
-	n.From, n.To = s.head(m).lo, s.after(m.row.hi)
-	if inline(m.owner) {
-		n.To = m.row.hi
-		if r, ok := s.lineComment(m); ok {
-			n.To = s.after(r.hi)
-		}
+	n.From, n.To = s.head(m).lo, m.row.hi
+	if !inline(m.owner) {
+		n.To = s.after(m.row.hi)
+	} else if r, ok := s.lineComment(m); ok {
+		n.To = s.after(r.hi)
 	}
 	s.inlineEntries(n)
 }

@@ -34,7 +34,6 @@ func isDateTimeStart(b []byte) bool {
 	return false
 }
 
-// expectDigits checks that the n first bytes of b are digits.
 // parseDateTime parses date and/or time values. b starts with a digit.
 //
 // The parser is lenient: it scans the characters that can be part of a date

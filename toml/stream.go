@@ -1,20 +1,50 @@
 package toml
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
 	"github.com/dgavrilov/intact/toml/internal/parser"
 )
 
+const (
+	maxStreamBytes = 64 << 20
+	maxTreeDepth   = 256
+)
+
 type stream struct {
 	source
-	keys map[qualifiedKey]binding
+	keys map[qualifiedKey]*core.Item
+}
+
+func (s source) errorAt(offset int, kind error, message string) error {
+	line := 1 + bytes.Count(s[:offset], []byte{'\n'})
+	column := 1 + utf8.RuneCount(s[s.line(offset):offset])
+	return fmt.Errorf("%w: TOML: line %d, column %d: %s", kind, line, column, message)
+}
+
+func (s source) parseError(err error) error {
+	var e *parser.ParserError
+	if !errors.As(err, &e) {
+		return err
+	}
+	kind := intact.ErrSyntax
+	if errors.Is(err, parser.ErrDepth) {
+		kind = intact.ErrUnsupported
+	}
+	// Highlight is a subslice of the input. Return coordinates, not the buffer.
+	return s.errorAt(cap(s)-cap(e.Highlight), kind, e.Message)
 }
 
 func readStream(src []byte) (*core.Item, error) {
-	s := stream{source: src, keys: make(map[qualifiedKey]binding)}
+	if len(src) > maxStreamBytes {
+		return nil, fmt.Errorf("%w: TOML stream too large", intact.ErrUnsupported)
+	}
+	s := stream{source: src, keys: make(map[qualifiedKey]*core.Item)}
 	root := item(intact.Object)
 	root.Start, root.End = 0, len(src)
 	current := root
@@ -37,7 +67,7 @@ func readStream(src []byte) (*core.Item, error) {
 			return nil, err
 		}
 		current = table
-		info(current).index = len(headers)
+		info(current).index = int32(len(headers)) //nolint:gosec // bounded by maxStreamBytes
 		headers = append(headers, current)
 		width := 1
 		if expr.Kind == parser.ArrayTable {
@@ -48,7 +78,7 @@ func readStream(src []byte) (*core.Item, error) {
 		info(current).previous, previous = previous, info(current).row.hi
 	}
 	if err := p.Error(); err != nil {
-		return nil, fmt.Errorf("TOML: %w", err)
+		return nil, s.parseError(err)
 	}
 	info(root).previous = previous
 	s.tables(root, root, nil, headers)
@@ -72,18 +102,22 @@ var kinds = [...]intact.Kind{
 	parser.Array: intact.Array, parser.InlineTable: intact.Object,
 }
 
-// Containers lack a complete Raw range. Walk only punctuation and trivia
-// between parser-delimited tokens, including strings spanning multiple lines.
 func (s stream) value(n *core.Item, expr *parser.Node) error {
 	n.Kind = kinds[expr.Kind]
 	if n.Kind != intact.Object && n.Kind != intact.Array {
 		v, err := scalar(expr)
 		if err != nil {
-			return fmt.Errorf("TOML at byte %d: %w", n.Start, err)
+			return s.parseError(err)
 		}
 		n.End, n.Scalar = raw(expr).hi, v
 		return nil
 	}
+	return s.container(n, expr)
+}
+
+// Containers lack a complete Raw range. Walk only punctuation and trivia
+// between parser-delimited tokens, including strings spanning multiple lines.
+func (s stream) container(n *core.Item, expr *parser.Node) error {
 	previous := n.Start + 1
 	pos := s.trivia(previous)
 	for it := expr.Children(); it.Next(); {
@@ -95,7 +129,11 @@ func (s stream) value(n *core.Item, expr *parser.Node) error {
 				return err
 			}
 		} else {
+			if info(n).depth == maxTreeDepth {
+				return s.errorAt(pos, intact.ErrUnsupported, "tree exceeds depth limit")
+			}
 			child = item(intact.Missing)
+			info(child).depth = info(n).depth + 1
 			child.Start = pos
 			if err := s.value(child, it.Node()); err != nil {
 				return err

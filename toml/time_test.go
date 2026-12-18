@@ -1,11 +1,55 @@
 package toml_test
 
 import (
+	"encoding"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/toml"
 )
+
+func TestMarshalInvalidLocalTimeValues(t *testing.T) {
+	date := toml.LocalDate{Year: 2000, Month: 2, Day: 29}
+	badDate := toml.LocalDate{Year: 1900, Month: 2, Day: 29}
+	lossy := toml.LocalTime{Nanosecond: 123000001, Precision: 3}
+	for _, v := range []encoding.TextMarshaler{
+		badDate,
+		toml.LocalDate{Year: 10000, Month: 1, Day: 1},
+		toml.LocalTime{Hour: -1},
+		toml.LocalTime{Minute: 60},
+		toml.LocalTime{Second: 60},
+		toml.LocalTime{Nanosecond: 1e9},
+		toml.LocalTime{Precision: -1},
+		toml.LocalTime{Precision: 10},
+		lossy,
+		toml.LocalDateTime{LocalDate: badDate},
+		toml.LocalDateTime{LocalDate: date, LocalTime: lossy},
+	} {
+		if text, err := v.MarshalText(); !errors.Is(err, intact.ErrOutOfRange) {
+			t.Errorf("%#v: got %q, %v; want ErrOutOfRange", v, text, err)
+		}
+	}
+}
+
+func TestMarshalAutoPrecision(t *testing.T) {
+	dt := toml.LocalDateTime{
+		LocalDate: toml.LocalDate{Year: 2000, Month: 2, Day: 29},
+		LocalTime: toml.LocalTime{Nanosecond: 120000},
+	}
+	text, err := dt.MarshalText()
+	must(t, err)
+	if string(text) != "2000-02-29T00:00:00.00012" {
+		t.Fatalf("marshaled date-time: %q", text)
+	}
+	var got toml.LocalDateTime
+	must(t, got.UnmarshalText(text))
+	dt.Precision = 5
+	if got != dt {
+		t.Fatalf("got %#v, want %#v", got, dt)
+	}
+}
 
 func TestLocalDateText(t *testing.T) {
 	var date toml.LocalDate

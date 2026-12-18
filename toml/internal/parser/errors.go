@@ -8,14 +8,11 @@ package parser
 
 import "fmt"
 
-// ParserError describes an error relative to the content of the document.
-//
-// It cannot outlive the instance of Parser it refers to, and may cause panics
-// if the parser is reset.
+// ParserError describes a parse failure. Highlight aliases the input document.
 type ParserError struct {
 	Highlight []byte
 	Message   string
-	Key       []string // optional
+	cause     error
 }
 
 // Error is the implementation of the error interface.
@@ -23,10 +20,13 @@ func (e *ParserError) Error() string {
 	return e.Message
 }
 
-// NewParserError is a convenience function to create a ParserError
-//
-// Warning: Highlight needs to be a subslice of Parser.data, so only slices
-// returned by Parser.Raw are valid candidates.
+// Unwrap identifies resource limits separately from syntax errors.
+func (e *ParserError) Unwrap() error {
+	return e.cause
+}
+
+// NewParserError requires a subslice of the input with its capacity intact
+// so that the caller can recover the byte offset, including at EOF.
 func NewParserError(highlight []byte, format string, args ...any) error {
 	return &ParserError{
 		Highlight: highlight,

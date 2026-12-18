@@ -20,9 +20,7 @@ import "errors"
 // NextExpression() again. Otherwise, calls to various Node methods may panic
 // if the parser has moved on the next expression.
 //
-// For performance reasons, go-toml doesn't make a copy of the input bytes to
-// the parser. Make sure to copy all the bytes you need to outlive the slice
-// given to the parser.
+// The parser borrows the input bytes. Do not modify them during parsing.
 type Parser struct {
 	data  []byte
 	left  []byte
@@ -36,38 +34,25 @@ type Parser struct {
 	nesting int
 }
 
-// maxValueNesting is the maximum depth of nested arrays and inline tables the
-// parser accepts. Beyond it, parsing fails with a ParserError instead of
-// risking a stack overflow. Real-world TOML documents nest only a handful of
-// levels deep, so this bound is generous; it matches the limit used by the
-// standard library's encoding/json.
-const maxValueNesting = 10000
+const maxValueNesting = 256
 
-// Range returns a range description that corresponds to a given slice of the
-// input. If the argument is not a subslice of the parser input, this function
-// panics.
+// ErrDepth indicates that a key or value exceeds the nesting limit.
+var ErrDepth = errors.New("TOML nesting limit exceeded")
+
+// Range requires a subslice of the input with its capacity intact.
 func (p *Parser) Range(b []byte) Range {
-	// b is a subslice of p.data if and only if they share the same backing
-	// array. In that case, because subslicing cannot extend capacity, the
-	// number of bytes between the start of b and the end of the backing array
-	// (its capacity) identifies the offset of b within data.
-	offset := cap(p.data) - cap(b)
+	offset := p.offsetOf(b)
 	if offset < 0 || offset+len(b) > len(p.data) {
 		panic(errors.New("not a slice of the data slice"))
 	}
 	return Range{
-		Offset: uint32(offset), //nolint:gosec // TOML documents are small
-		Length: uint32(len(b)), //nolint:gosec // TOML documents are small
+		Offset: uint32(offset), //nolint:gosec // input is limited to 64 MiB before Reset
+		Length: uint32(len(b)), //nolint:gosec // input is limited to 64 MiB before Reset
 	}
 }
 
-// Raw returns the slice corresponding to the bytes in the given range.
-func (p *Parser) Raw(raw Range) []byte {
-	return p.data[raw.Offset : raw.Offset+raw.Length]
-}
-
-// Reset brings the parser to its initial state for a given input. It wipes and
-// reuses internal storage to reduce allocation.
+// Reset starts a new document and reuses the node arena. The caller must
+// limit input to 64 MiB so byte ranges and node indexes fit in 32 bits.
 func (p *Parser) Reset(b []byte) {
 	p.data = b
 	p.left = b
@@ -126,8 +111,8 @@ func (p *Parser) rangeFrom(from, to []byte) Range {
 	start := p.offsetOf(from)
 	end := p.offsetOf(to)
 	return Range{
-		Offset: uint32(start),       //nolint:gosec // TOML documents are small
-		Length: uint32(end - start), //nolint:gosec // TOML documents are small
+		Offset: uint32(start),       //nolint:gosec // input is limited to 64 MiB before Reset
+		Length: uint32(end - start), //nolint:gosec // input is limited to 64 MiB before Reset
 	}
 }
 
@@ -184,16 +169,6 @@ func (p *Parser) NextExpression() bool {
 			if err == nil {
 				p.left = rest
 				return true
-			}
-		}
-
-		// Errors at the end of the input have an empty highlight. Extend
-		// them to the last byte of the input so that they carry a usable
-		// position.
-		var perr *ParserError
-		if errors.As(err, &perr) && len(perr.Highlight) == 0 {
-			if offset := p.offsetOf(perr.Highlight); offset > 0 && offset == len(p.data) {
-				perr.Highlight = p.data[offset-1 : offset]
 			}
 		}
 
@@ -323,7 +298,14 @@ func (p *Parser) parseKeyval(b []byte) (int32, []byte, error) {
 // node; subsequent parts are chained via next.
 func (p *Parser) parseKey(b []byte) (int32, []byte, error) {
 	var first, last int32
-	for {
+	for depth := 0; ; depth++ {
+		if depth >= maxValueNesting {
+			return 0, nil, &ParserError{
+				Highlight: highlight1(b),
+				Message:   ErrDepth.Error(),
+				cause:     ErrDepth,
+			}
+		}
 		h, rest, err := p.parseSimpleKey(b)
 		if err != nil {
 			return 0, nil, err
@@ -430,7 +412,11 @@ func (p *Parser) parseVal(b []byte) (int32, []byte, error) {
 		// their elements. Bound that recursion so a document with millions of
 		// nested brackets or braces cannot overflow the goroutine stack.
 		if p.nesting >= maxValueNesting {
-			return 0, nil, NewParserError(b[:1], "arrays and inline tables are nested more than the maximum of %d levels deep", maxValueNesting)
+			return 0, nil, &ParserError{
+				Highlight: b[:1],
+				Message:   ErrDepth.Error(),
+				cause:     ErrDepth,
+			}
 		}
 		p.nesting++
 		var h int32

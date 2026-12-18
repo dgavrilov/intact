@@ -13,10 +13,12 @@ type span struct{ lo, hi int }
 // Track each spelling, including occurrences in later table headers.
 type layout struct {
 	keys     []span
-	row      span // assignment, array element or explicit header, excluding trivia
-	previous int  // end of preceding token, or of the last expression for the root
-	comma    int  // following comma, or zero
-	index    int  // position of an explicit header among all headers
+	row      span  // assignment, array element or explicit header, excluding trivia
+	previous int   // end of preceding token, or of the last expression for the root
+	comma    int   // following comma, or zero
+	index    int32 // position of an explicit header among all headers
+	depth    uint16
+	kind     definition
 	owner    *core.Item
 	entries  []*core.Item // assignments in physical order (including dotted ones)
 }

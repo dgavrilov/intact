@@ -13,8 +13,9 @@ func (s source) head(m *layout) span {
 }
 
 func (s source) leading(start, lower int) span {
-	line := s.line(start)
-	if s.spaces(line) != start {
+	// A preceding token on the same line precludes a head comment.
+	line := lower + s[lower:start].line(start-lower)
+	if line == lower && lower > 0 && s[lower-1] != '\n' || s.spaces(line) != start {
 		return span{start, start}
 	}
 	first := line

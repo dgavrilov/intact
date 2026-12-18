@@ -63,7 +63,7 @@ func (c *Iterator) Node() *Node {
 //     KeyValue, but without the first node being the value).
 //
 // When relevant, Raw describes the range of bytes this node is referring to in
-// the input document. Use Parser.Raw() to retrieve the actual bytes.
+// the input document.
 type Node struct {
 	Kind Kind
 	Raw  Range  // Raw bytes from the input.
@@ -100,7 +100,7 @@ func (n *Node) Valid() bool {
 }
 
 // Key returns the children nodes making the Key on a supported node. Panics
-// otherwise. They are guaranteed to be all be of the Kind Key. A simple key
+// otherwise. All returned nodes have kind Key. A simple key
 // would return just one element.
 func (n *Node) Key() Iterator {
 	switch n.Kind {
@@ -118,8 +118,7 @@ func (n *Node) Key() Iterator {
 }
 
 // Value returns a pointer to the value node of a KeyValue.
-// Guaranteed to be non-nil. Panics if not called on a KeyValue node,
-// or if the Children are malformed.
+// The caller must supply a KeyValue node.
 func (n *Node) Value() *Node {
 	return n.Child()
 }
@@ -170,7 +169,7 @@ const (
 	LocalTime
 	// LocalDateTime represents a local date/time value.
 	LocalDateTime
-	// DateTime represents a data/time value.
+	// DateTime represents a date/time value.
 	DateTime
 )
 
