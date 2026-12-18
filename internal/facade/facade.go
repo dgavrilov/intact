@@ -24,8 +24,8 @@ import (
 )
 
 // Document owns a source and its current revision. Only Parse and New create a
-// usable document. A document is not safe for concurrent use and must not be
-// copied after first use.
+// usable document. A document is not safe for concurrent use, even for reads
+// only, and must not be copied after first use.
 type Document struct{ doc core.Document }
 
 // Node selects a path in a document or in a transaction. It stores the path,

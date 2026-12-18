@@ -1,4 +1,3 @@
-// Package ini edits INI documents without reformatting unrelated content.
 package ini
 
 //go:generate go run ../internal/facade/gen

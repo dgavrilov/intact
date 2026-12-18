@@ -60,3 +60,11 @@ linters:
     rules:
       - path: _test\.go
         linters: [gocognit, funlen, dupl, wrapcheck]
+      - path: (toml|yaml)/internal/parser/
+        linters: [gocognit, nestif, funlen]
+      - path: (toml|yaml)/internal/parser/
+        linters: [revive]
+        text: "^(var-naming|exported):"
+      - path: (toml|yaml)/internal/parser/
+        linters: [gocritic, staticcheck]
+        text: "^(ifElseChain|QF1001):"

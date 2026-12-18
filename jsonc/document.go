@@ -1,4 +1,3 @@
-// Package jsonc edits JSON and JSONC documents without reformatting unrelated content.
 package jsonc
 
 //go:generate go run ../internal/facade/gen

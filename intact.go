@@ -1,4 +1,3 @@
-// Package intact defines shared options and types for lossless document editors.
 package intact
 
 import "errors"
@@ -55,13 +54,22 @@ func (o Option) Encoding() Encoding { return o.encoding }
 
 // Match errors with errors.Is. A format can attach location and operation details.
 var (
-	ErrNotFound      = errors.New("not found")
-	ErrInvalidPath   = errors.New("invalid path")
-	ErrTypeMismatch  = errors.New("type mismatch")
-	ErrOutOfRange    = errors.New("value out of range")
+	// ErrNotFound: the path or its parent does not exist.
+	ErrNotFound = errors.New("not found")
+	// ErrInvalidPath: a path step is not a string or int, or the key is invalid.
+	ErrInvalidPath = errors.New("invalid path")
+	// ErrTypeMismatch: wrong kind for the operation or the typed read.
+	ErrTypeMismatch = errors.New("type mismatch")
+	// ErrOutOfRange: index, number, date or time out of range.
+	ErrOutOfRange = errors.New("value out of range")
+	// ErrAlreadyExists: the rename target exists.
 	ErrAlreadyExists = errors.New("already exists")
-	ErrUnsupported   = errors.New("unsupported operation")
-	ErrEncoding      = errors.New("encoding error")
-	ErrSyntax        = errors.New("syntax error")
-	ErrTransaction   = errors.New("invalid transaction state")
+	// ErrUnsupported: the edit cannot be made without changing other content.
+	ErrUnsupported = errors.New("unsupported operation")
+	// ErrEncoding: invalid or unrepresentable text.
+	ErrEncoding = errors.New("encoding error")
+	// ErrSyntax: the input does not parse.
+	ErrSyntax = errors.New("syntax error")
+	// ErrTransaction: invalid use of Edit or an expired node.
+	ErrTransaction = errors.New("invalid transaction state")
 )

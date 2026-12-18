@@ -1,4 +1,3 @@
-// Package yaml edits YAML documents without reformatting unrelated content.
 package yaml
 
 //go:generate go run ../internal/facade/gen

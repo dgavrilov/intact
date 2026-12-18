@@ -1,4 +1,3 @@
-// Package toml edits TOML documents without reformatting unrelated content.
 package toml
 
 //go:generate go run ../internal/facade/gen
