@@ -79,21 +79,14 @@ func streamComments(src []byte, root *core.Item, path []any, item *core.Item) (i
 	return c, nil
 }
 
-func streamInfo(item *core.Item) *streamSite {
-	if item.Meta == nil {
-		item.Meta = new(streamSite)
-	}
-	return item.Meta.(*streamSite)
-}
-
-func setStreamFoot(src []byte, item *core.Item, spans []parser.Span) {
+func (r *streamReader) setFoot(item *core.Item, spans []parser.Span) {
 	for _, span := range spans {
-		start := lineStart(src, span.Start)
-		if len(bytes.TrimSpace(src[start:span.Start])) != 0 {
+		start := lineStart(r.src, span.Start)
+		if len(bytes.TrimSpace(r.src[start:span.Start])) != 0 {
 			continue
 		}
-		info := streamInfo(item)
-		if n := len(info.foot); n != 0 && afterLine(src, info.foot[n-1].End) != start {
+		info := r.info(item)
+		if n := len(info.foot); n != 0 && afterLine(r.src, info.foot[n-1].End) != start {
 			info.foot = nil
 		}
 		info.foot = append(info.foot, span)
@@ -119,7 +112,7 @@ func (r *streamReader) moveFoot(parent, child *core.Item) {
 		}
 	}
 	if n < len(info.foot) {
-		setStreamFoot(r.src, parent, info.foot[n:])
+		r.setFoot(parent, info.foot[n:])
 		info.foot = info.foot[:n]
 		child.To = r.extentEnd(child, info)
 	}
@@ -135,7 +128,7 @@ func (r *streamReader) leadingComments(item *core.Item, depth int) {
 				break
 			}
 			if depth > 1 {
-				info := streamInfo(item)
+				info := r.info(item)
 				info.line = append(info.line, span)
 			}
 			*group = (*group)[1:]
@@ -147,7 +140,7 @@ func (r *streamReader) entryStart(item *core.Item, key, start *parser.Event, dep
 	from := item.Start
 	if key != nil {
 		from = key.StartMark.Offset
-		site := streamInfo(item)
+		site := r.info(item)
 		site.key = parser.Span{Start: from, End: key.EndMark.Offset}
 		site.aliasKey = key.Type == parser.ALIAS_EVENT
 		site.keyToken = max(from, key.ScalarOffset)
@@ -180,7 +173,7 @@ func skipCommentSuffix(prefix []byte, spans []parser.Span) []byte {
 
 func (r *streamReader) locate(item *core.Item, key, start *parser.Event, depth int) {
 	from := r.entryStart(item, key, start, depth)
-	site := streamInfo(item)
+	site := r.info(item)
 	site.entry = from
 	site.tagged = len(start.Tag) != 0
 	site.token = max(item.Start, start.ScalarOffset)
@@ -212,10 +205,10 @@ func (r *streamReader) locate(item *core.Item, key, start *parser.Event, depth i
 
 func (r *streamReader) attach(item *core.Item, e *parser.Event) {
 	if len(e.LineSpans) != 0 {
-		info := streamInfo(item)
+		info := r.info(item)
 		info.line = append(info.line, e.LineSpans...)
 	}
-	setStreamFoot(r.src, item, e.FootSpans)
+	r.setFoot(item, e.FootSpans)
 }
 
 func (r *streamReader) extentEnd(item *core.Item, info *streamSite) int {

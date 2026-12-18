@@ -101,6 +101,32 @@ func TestStreamFoot(t *testing.T) {
 	}
 }
 
+func TestStreamErrorPositions(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		"a: 1\nb: [\n": "YAML: line 3, column 1: while parsing a flow node: did not find expected node content",
+		"a: 1\na: 2":   `YAML: line 2, column 1: duplicate key "a"`,
+		"ключ: *x":     `YAML: line 1, column 7: unknown anchor "x"`,
+		"a: 1\rb: *x":  `YAML: line 2, column 4: unknown anchor "x"`,
+		"a\x00b":       "YAML: line 1, column 2: NUL character",
+		"- [a]: v":     "YAML: line 1, column 3: unsupported operation: key is not a string",
+	} {
+		if _, err := readStream([]byte(src)); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", src, err, want)
+		}
+	}
+}
+
+// Only aliases have a value budget. A plain document is limited by its size.
+func TestStreamManyValues(t *testing.T) {
+	t.Parallel()
+	const n = 150_000
+	root := streamTree(t, "["+strings.Repeat("0,", n-1)+"0]")
+	if len(root.Children) != n {
+		t.Fatalf("got %d values", len(root.Children))
+	}
+}
+
 func TestStreamInvalid(t *testing.T) {
 	t.Parallel()
 	var expansion strings.Builder

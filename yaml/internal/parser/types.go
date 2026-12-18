@@ -349,7 +349,7 @@ type Event struct {
 	// The list of tag directives (for DOCUMENT_START_EVENT).
 	tagDirectives []TagDirective
 
-	// The comments
+	// The comments hold one '#' for each comment line. The spans locate the text.
 	HeadComment                     []byte
 	LineComment                     []byte
 	FootComment                     []byte

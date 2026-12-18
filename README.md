@@ -65,10 +65,10 @@ one format cannot be passed where another format is expected:
   later edits.
 - `New(opts ...intact.Option) (*Document, error)` creates an empty mapping.
 - Only `Parse` and `New` create a usable document. A zero `Document` or `Node` does not panic: reads
-  report `Missing` or `false`. Methods that return an error, including `Bytes` and `WriteTo`,
-  return `ErrInvalidPath` without writing any bytes.
-- The decoded UTF-8 document, excluding its BOM, is limited to 64 MiB. A path in the document
-  can contain up to 256 keys and array indexes in total. Exceeding either limit returns
+  report `Missing` or `false`. Methods that return an error, including `Bytes` and `WriteTo`, return
+  `ErrInvalidPath` without writing any bytes.
+- The decoded UTF-8 document, excluding its BOM, is limited to 64 MiB. A path in the document can
+  contain up to 256 keys and array indexes in total. Exceeding either limit returns
   `ErrUnsupported`.
 - `Bytes() ([]byte, error)` returns an independent copy in the original encoding.
   `WriteTo(io.Writer) (int64, error)` writes the same bytes.
@@ -76,8 +76,8 @@ one format cannot be passed where another format is expected:
   it.
 - `Encoding() intact.Encoding` and `HasBOM() bool` describe the source.
 
-A document is not safe for concurrent use, including concurrent reads: reads can update an
-internal key index.
+A document is not safe for concurrent use, including concurrent reads: reads can update an internal
+key index.
 
 ### Paths
 
@@ -87,8 +87,8 @@ dots, slashes and stars have no special meaning. A non-negative `int` is a zero-
 
 A node stores a path, not a value. It resolves against the current document on every access. An
 index is a position, not an item identity: after `Insert(0, …)`, `At(1)` selects the item that was
-at position 0.
-Errors show literal keys in quotes and indexes as numbers: `["0"]` is a key and `[0]` is an index.
+at position 0. Errors show literal keys in quotes and indexes as numbers: `["0"]` is a key and `[0]`
+is an index.
 
 ### Encodings
 
@@ -205,30 +205,30 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 
 ### INI
 
-- The decoded UTF-8 document is limited to 64 MiB. Larger documents return `ErrUnsupported`.
-  Syntax errors report a one-based line and column. Columns count Unicode code points.
+- The decoded UTF-8 document is limited to 64 MiB. Larger documents return `ErrUnsupported`. Syntax
+  errors report a one-based line and column. Columns count Unicode code points.
 - Section names and values are literal strings: no number conversion, interpolation or backslash
   continuation. A backslash is a literal character. Values occupy one line.
 - Keys use `=` or `:`. `;` or `#` after whitespace starts an inline comment; directly after the
-  delimiter it is data. A comment can follow a closing quote or `]` without a space.
-  Double the matching quote to escape it inside a quoted value.
+  delimiter it is data. A comment can follow a closing quote or `]` without a space. Double the
+  matching quote to escape it inside a quoted value.
 - Root keys before the first section are addressed directly: `At("key")`. Sections:
   `At("section", "key")`. Add an empty section with `At("name").Set(map[string]string{})`.
 - Duplicate keys or sections and a root key with the same name as a section are syntax errors.
-- A comment block immediately above a section header belongs to that header. A block after the
-  last key belongs to its section if a blank line or the end of the file follows it. A new foot
-  before a header gets a blank line after it. The root foot follows the last root key; with
-  sections and no root keys there is no root foot.
-- Deleting a section keeps detached comments between its keys and after the section. The first
-  root key goes below a file header separated by a blank line. Spaces and tabs around comment
-  text are preserved when the text changes and are not part of the returned text.
+- A comment block immediately above a section header belongs to that header. A block after the last
+  key belongs to its section if a blank line or the end of the file follows it. A new foot before a
+  header gets a blank line after it. The root foot follows the last root key; with sections and no
+  root keys there is no root foot.
+- Deleting a section keeps detached comments between its keys and after the section. The first root
+  key goes below a file header separated by a blank line. Spaces and tabs around comment text are
+  preserved when the text changes and are not part of the returned text.
 
 ### JSON and JSONC
 
-- The decoded UTF-8 document is limited to 64 MiB. Paths support up to 256 keys and array
-  indexes in total. Exceeding either limit returns `ErrUnsupported`.
-- Unpaired Unicode surrogates in strings or keys are syntax errors. Error positions count
-  lines and Unicode code points starting at one.
+- The decoded UTF-8 document is limited to 64 MiB. Paths support up to 256 keys and array indexes in
+  total. Exceeding either limit returns `ErrUnsupported`.
+- Unpaired Unicode surrogates in strings or keys are syntax errors. Error positions count lines and
+  Unicode code points starting at one.
 - `Set` and `Insert` reject invalid `json.Number` tokens with `ErrTypeMismatch`.
 - Duplicate keys are syntax errors. An integer outside `int64` and a number outside `float64` keep
   their token: `Kind` stays `Integer` or `Float`, `AsInt`/`AsFloat` return `ErrOutOfRange` and
@@ -247,8 +247,8 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 ### TOML
 
 - Supports tables, dotted keys, inline tables and arrays of tables. There is no null.
-- The decoded UTF-8 document is limited to 64 MiB. A path can contain at most 256 keys and
-  array indexes in total. Exceeding either limit returns `ErrUnsupported`.
+- The decoded UTF-8 document is limited to 64 MiB. A path can contain at most 256 keys and array
+  indexes in total. Exceeding either limit returns `ErrUnsupported`.
 - Syntax errors report a one-based line and column. Columns count Unicode code points.
 - `Value` returns `toml.LocalDate`, `toml.LocalTime` or `toml.LocalDateTime` for values without a
   time zone, and `time.Time` for dates with a time zone. Use the types from
@@ -267,6 +267,17 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 
 - The root is the first document of a stream; later documents are kept. Mapping keys must be
   strings. An alias to a string is a valid key, but its entry cannot be renamed.
+- The decoded UTF-8 document is limited to 64 MiB. A path can contain at most 256 keys and array
+  indexes in total, also through aliases. Aliases can add at most 100 000 values or one value per
+  source byte, whichever is greater. Exceeding a limit returns `ErrUnsupported`.
+- Syntax errors report a one-based line and column. Columns count Unicode code points.
+- Plain scalars resolve with the YAML 1.2 core schema: `yes` and `on` are strings, and `0755` is the
+  integer 755. `!` and `!!str` make a string. Tags other than the core schema tags and `!!timestamp`
+  return `ErrUnsupported`.
+- Written strings that a YAML 1.1 reader would resolve to another type, such as `yes`, `0755`,
+  `12:30` or `2024-01-02`, get double quotes. Written floats always contain a dot.
+- A merge key `<<` is an ordinary key. The entries it merges are not visible in its mapping, and
+  edits of that mapping do not change them.
 - Value edits on or inside an anchored node that an alias references return `ErrUnsupported`,
   because they would change the aliased values. Comment edits are allowed.
 - A written `time.Time` keeps its UTC offset and gets an explicit timestamp tag; an offset with

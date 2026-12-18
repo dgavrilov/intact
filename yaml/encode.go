@@ -72,10 +72,14 @@ func appendFloat(dst []byte, v float64) []byte {
 	}
 	start := len(dst)
 	dst = strconv.AppendFloat(dst, v, 'g', -1, 64)
-	if !bytes.ContainsAny(dst[start:], ".e") {
-		dst = append(dst, '.', '0')
+	if bytes.IndexByte(dst[start:], '.') >= 0 {
+		return dst
 	}
-	return dst
+	// YAML 1.1 reads a number without a dot as an integer or a string.
+	if e := bytes.IndexByte(dst[start:], 'e'); e >= 0 {
+		return slices.Insert(dst, start+e, '.', '0')
+	}
+	return append(dst, '.', '0')
 }
 
 func appendTimestamp(dst []byte, t time.Time, style byte) []byte {
@@ -89,11 +93,30 @@ func appendTimestamp(dst []byte, t time.Time, style byte) []byte {
 func appendString(dst []byte, text string, style byte) []byte {
 	if style == 0 {
 		// An overflowing numeric literal needs quotes just as much as a valid one.
-		if kind, _, err := resolvePlain(text, false); err != nil || kind != intact.String {
+		if kind, _, err := resolvePlain(text, false); err != nil || kind != intact.String || yaml11Typed(text) {
 			style = '"'
 		}
 	}
 	return appendTaggedString(dst, text, style)
+}
+
+// yaml11Typed reports whether a YAML 1.1 reader can resolve the plain
+// scalar s to a type other than a string. The check is conservative.
+func yaml11Typed(s string) bool {
+	switch s {
+	case "y", "Y", "yes", "Yes", "YES", "n", "N", "no", "No", "NO",
+		"on", "On", "ON", "off", "Off", "OFF", "=":
+		return true
+	}
+	if _, ok := scanTimestamp(s); ok {
+		return true
+	}
+	body := strings.TrimPrefix(strings.TrimPrefix(s, "+"), "-")
+	if body == "" || body[0] != '.' && !isDecimal(body[0]) {
+		return false
+	}
+	// Integers in all bases, sexagesimal numbers and floats.
+	return strings.Trim(body, "0123456789abcdefABCDEF_.:xXoO+-") == ""
 }
 
 // With an explicit string tag, only syntax constrains the scalar style.

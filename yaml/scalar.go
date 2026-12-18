@@ -1,9 +1,9 @@
 package yaml
 
 import (
+	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -13,11 +13,6 @@ import (
 )
 
 const yamlTag = "tag:yaml.org,2002:"
-
-var (
-	integerLiteral = regexp.MustCompile(`^([+-]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$`)
-	floatLiteral   = regexp.MustCompile(`^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
-)
 
 func scalarValue(e *parser.Event) (intact.Kind, any, error) {
 	text, tag := string(e.Value), string(e.Tag)
@@ -39,7 +34,7 @@ func scalarValue(e *parser.Event) (intact.Kind, any, error) {
 		tag == yamlTag+"int" && kind == intact.Integer || tag == yamlTag+"float" && kind == intact.Float {
 		return kind, value, nil
 	}
-	return intact.Missing, nil, fmt.Errorf("%w: invalid YAML scalar for tag %q", intact.ErrUnsupported, tag)
+	return intact.Missing, nil, fmt.Errorf("%w: invalid scalar for tag %q", intact.ErrUnsupported, tag)
 }
 
 func resolvePlain(text string, forceFloat bool) (intact.Kind, any, error) {
@@ -57,54 +52,102 @@ func resolvePlain(text string, forceFloat bool) (intact.Kind, any, error) {
 	case ".nan", ".NaN", ".NAN":
 		return intact.Float, math.NaN(), nil
 	}
-	if !forceFloat && integerLiteral.MatchString(text) {
+	if !forceFloat && isInteger(text) {
 		base := 10
 		if strings.HasPrefix(text, "0x") || strings.HasPrefix(text, "0o") {
 			base = 0
 		}
 		n, err := strconv.ParseInt(text, base, 64)
 		if err != nil {
-			return intact.Missing, nil, fmt.Errorf("%w: YAML integer outside int64", intact.ErrUnsupported)
+			return intact.Missing, nil, fmt.Errorf("%w: integer outside int64", intact.ErrUnsupported)
 		}
 		return intact.Integer, n, nil
 	}
-	if floatLiteral.MatchString(text) {
+	if isFloat(text) {
 		v, err := strconv.ParseFloat(text, 64)
 		if err != nil {
-			return intact.Missing, nil, fmt.Errorf("%w: YAML number outside float64", intact.ErrUnsupported)
+			return intact.Missing, nil, fmt.Errorf("%w: number outside float64", intact.ErrUnsupported)
 		}
 		return intact.Float, v, nil
 	}
 	return intact.String, text, nil
 }
 
+func isDecimal(b byte) bool { return b >= '0' && b <= '9' }
+
+func isOctal(b byte) bool { return b >= '0' && b <= '7' }
+
+func isHex(b byte) bool { return isDecimal(b) || b|0x20 >= 'a' && b|0x20 <= 'f' }
+
+// countPrefix counts the leading bytes of s that match.
+func countPrefix(s string, match func(byte) bool) int {
+	n := 0
+	for n < len(s) && match(s[n]) {
+		n++
+	}
+	return n
+}
+
+func trimSign(s string) string {
+	if s != "" && (s[0] == '+' || s[0] == '-') {
+		return s[1:]
+	}
+	return s
+}
+
+// isInteger matches the YAML 1.2 core schema: [-+]?[0-9]+, 0o[0-7]+ or 0x[0-9a-fA-F]+.
+func isInteger(s string) bool {
+	if len(s) > 2 && s[0] == '0' && (s[1] == 'o' || s[1] == 'x') {
+		match := isHex
+		if s[1] == 'o' {
+			match = isOctal
+		}
+		return countPrefix(s[2:], match) == len(s)-2
+	}
+	s = trimSign(s)
+	return s != "" && countPrefix(s, isDecimal) == len(s)
+}
+
+// isFloat matches the YAML 1.2 core schema:
+// [-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?.
+func isFloat(s string) bool {
+	s = trimSign(s)
+	whole := countPrefix(s, isDecimal)
+	s = s[whole:]
+	if s != "" && s[0] == '.' {
+		fraction := countPrefix(s[1:], isDecimal)
+		if whole == 0 && fraction == 0 {
+			return false
+		}
+		s = s[1+fraction:]
+	} else if whole == 0 {
+		return false
+	}
+	if s == "" {
+		return true
+	}
+	if s[0] != 'e' && s[0] != 'E' {
+		return false
+	}
+	s = trimSign(s[1:])
+	return s != "" && countPrefix(s, isDecimal) == len(s)
+}
+
 func parseTimestamp(text string) (time.Time, error) {
-	parts := timestampPattern.FindStringSubmatch(text)
-	if parts == nil {
-		return time.Time{}, fmt.Errorf("invalid YAML timestamp %q", text)
+	stamp, ok := scanTimestamp(text)
+	if !ok {
+		return time.Time{}, errors.New("invalid timestamp")
 	}
 	zone := time.UTC
-	if parts[1] != "" {
-		hours, _ := strconv.Atoi(parts[2])
-		minutes, _ := strconv.Atoi(parts[3])
-		if hours > 23 || minutes > 59 {
-			return time.Time{}, fmt.Errorf("invalid timestamp offset in %q", text)
-		}
-		offset := (hours*60 + minutes) * 60
-		if parts[1] == "-" {
-			offset = -offset
-		}
-		if offset != 0 {
-			zone = time.FixedZone("", offset)
-		}
-		text = text[:strings.LastIndex(text, parts[1])]
+	if stamp.hours > 23 || stamp.minutes > 59 {
+		return time.Time{}, errors.New("invalid timestamp offset")
 	}
-	fields := strings.FieldsFunc(strings.TrimSuffix(text, "Z"), func(r rune) bool {
-		return r == 'T' || r == 't' || r == ' ' || r == '\t'
-	})
-	layout, value := "2006-1-2", fields[0]
-	if len(fields) == 2 {
-		clock, fraction, _ := strings.Cut(fields[1], ".")
+	if offset := stamp.offset(); offset != 0 {
+		zone = time.FixedZone("", offset)
+	}
+	layout, value := "2006-1-2", stamp.date
+	if stamp.clock != "" {
+		clock, fraction, _ := strings.Cut(stamp.clock, ".")
 		fraction = strings.TrimRight(fraction, "0")
 		if len(fraction) > 9 {
 			return time.Time{}, fmt.Errorf("%w: sub-nanosecond timestamp", intact.ErrUnsupported)
@@ -117,7 +160,7 @@ func parseTimestamp(text string) (time.Time, error) {
 	}
 	v, err := time.ParseInLocation(layout, value, zone)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("YAML timestamp: %w", err)
+		return time.Time{}, errors.New("timestamp out of range")
 	}
 	return v, nil
 }

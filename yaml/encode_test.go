@@ -57,6 +57,26 @@ func TestAppendYAMLStyle(t *testing.T) {
 	}
 }
 
+// Readers that use YAML 1.1 resolve more plain scalars than YAML 1.2 does.
+func TestAppendYAMLQuotesYAML11Scalars(t *testing.T) {
+	t.Parallel()
+	for text, quoted := range map[string]bool{
+		"yes": true, "On": true, "n": true, "=": true, "0755": true, "1_000": true, "12:30": true, "0b101": true,
+		"1.2.3": true, "2024-01-02": true, "2001-12-14 21:59:43.10 -5": true, "-.5": true,
+		"yesterday": false, "online": false, "8080/tcp": false, "v1.2": false, "a-b": false,
+	} {
+		src, err := appendYAML(nil, text, 0)
+		if err != nil || (src[0] == '"') != quoted {
+			t.Errorf("%q: got %s, %v; want quoted %v", text, src, err, quoted)
+		}
+	}
+	for value, want := range map[float64]string{1e21: "1.0e+21", 1e-7: "1.0e-07", 3: "3.0", 0.5: "0.5"} {
+		if got := string(appendFloat(nil, value)); got != want {
+			t.Errorf("%v: got %s, want %s", value, got, want)
+		}
+	}
+}
+
 func TestAppendYAMLFloatIdentity(t *testing.T) {
 	t.Parallel()
 	for _, f := range []float64{0, math.Copysign(0, -1), 42, math.SmallestNonzeroFloat64, math.MaxFloat64,

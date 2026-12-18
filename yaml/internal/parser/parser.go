@@ -108,6 +108,7 @@ type Comment struct {
 	// EndMark is the position where the comment ended
 	EndMark Mark
 
+	// Head, Line and Foot hold one '#' for each comment line, not the text.
 	Head []byte
 	Line []byte
 	Foot []byte
@@ -1443,6 +1444,12 @@ func (parser *Parser) UnfoldComments(token *Token) {
 		}
 		*comment = Comment{}
 		parser.comments_head++
+	}
+	// Reuse the queue when all comments are folded. The scanner skips
+	// folded entries, so this does not change the result.
+	if parser.comments_head == len(parser.comments) {
+		parser.comments = parser.comments[:0]
+		parser.comments_head = 0
 	}
 }
 

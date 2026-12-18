@@ -2,25 +2,36 @@ package yaml
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"slices"
+	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/internal/core"
 	"github.com/dgavrilov/intact/yaml/internal/parser"
 )
 
-// YAML counts the root as level one.
 const (
+	// YAML counts the root as level one.
 	maxStreamDepth = core.MaxDepth + 1
-	maxStreamNodes = 100_000
+	// Aliases can add this many values or one value per source byte,
+	// whichever is greater.
+	minAliasBudget = 100_000
+	// Smaller mappings find duplicate keys by a linear search.
+	keyIndexMin = 16
+	chunkSize   = 64
 )
 
 type streamReader struct {
-	parser    parser.Parser
-	event     parser.Event
-	src       []byte
-	anchors   map[string]*streamAnchor
-	remaining int
+	parser  parser.Parser
+	event   parser.Event
+	src     []byte
+	anchors map[string]*streamAnchor
+	items   []core.Item
+	sites   []streamSite
+	// values counts the values read so far, including the values of aliases.
+	values, aliasBudget int
 }
 
 type streamAnchor struct {
@@ -31,10 +42,10 @@ type streamAnchor struct {
 // readStream projects the first document and checks the rest of the stream
 // for syntax errors without retaining its events.
 func readStream(src []byte) (*core.Item, error) {
-	if bytes.IndexByte(src, 0) >= 0 {
-		return nil, fmt.Errorf("NUL in YAML source")
+	if i := bytes.IndexByte(src, 0); i >= 0 {
+		return nil, errorAt(src, i, errors.New("NUL character"))
 	}
-	r := streamReader{parser: parser.NewParser(), src: src, remaining: maxStreamNodes}
+	r := streamReader{parser: parser.NewParser(), src: src, aliasBudget: max(minAliasBudget, len(src))}
 	r.parser.SetInputString(src)
 	// Consume stream start and the first document boundary.
 	for range 2 {
@@ -43,8 +54,9 @@ func readStream(src []byte) (*core.Item, error) {
 		}
 	}
 	if r.event.Type == parser.STREAM_END_EVENT {
-		root := &core.Item{Kind: intact.Object, Start: -1, End: -1}
-		setStreamFoot(src, root, r.event.HeadSpans)
+		root := r.newItem()
+		root.Kind, root.Start, root.End = intact.Object, -1, -1
+		r.setFoot(root, r.event.HeadSpans)
 		return root, nil
 	}
 	if err := r.next(); err != nil {
@@ -62,10 +74,10 @@ func readStream(src []byte) (*core.Item, error) {
 	if len(first) != 0 && len(second) != 0 && second[0].Start < first[0].Start {
 		first, second = second, first
 	}
-	setStreamFoot(src, root, first)
-	setStreamFoot(src, root, second)
+	r.setFoot(root, first)
+	r.setFoot(root, second)
 	if len(r.anchors) != 0 {
-		streamInfo(root).hasAnchors = true
+		r.info(root).hasAnchors = true
 	}
 	info, _ := root.Meta.(*streamSite)
 	root.To = r.extentEnd(root, info)
@@ -77,11 +89,58 @@ func readStream(src []byte) (*core.Item, error) {
 	return root, nil
 }
 
+// errorAt reports err at the one-based line and column of offset.
+// Columns count Unicode code points.
+func errorAt(src []byte, offset int, err error) error {
+	start := lineStart(src, offset)
+	line := 1
+	for i, b := range src[:start] {
+		if b == '\n' || b == '\r' && (i+1 == len(src) || src[i+1] != '\n') {
+			line++
+		}
+	}
+	column := 1 + utf8.RuneCount(src[start:offset])
+	return fmt.Errorf("YAML: line %d, column %d: %w", line, column, err)
+}
+
+func (r *streamReader) errorAt(offset int, err error) error { return errorAt(r.src, offset, err) }
+
 func (r *streamReader) next() error {
-	if err := r.parser.Parse(&r.event); err != nil {
+	err := r.parser.Parse(&r.event)
+	if err == nil {
+		return nil
+	}
+	var e *parser.LoadError
+	if !errors.As(err, &e) {
 		return fmt.Errorf("YAML: %w", err)
 	}
-	return nil
+	message := e.Message
+	if e.ContextMsg != "" {
+		message = e.ContextMsg + ": " + message
+	}
+	return r.errorAt(e.Mark.Offset, errors.New(message))
+}
+
+func (r *streamReader) newItem() *core.Item {
+	if len(r.items) == 0 {
+		r.items = make([]core.Item, chunkSize)
+	}
+	item := &r.items[0]
+	r.items = r.items[1:]
+	return item
+}
+
+func (r *streamReader) info(item *core.Item) *streamSite {
+	if site, ok := item.Meta.(*streamSite); ok {
+		return site
+	}
+	if len(r.sites) == 0 {
+		r.sites = make([]streamSite, chunkSize)
+	}
+	site := &r.sites[0]
+	r.sites = r.sites[1:]
+	item.Meta = site
+	return site
 }
 
 // Reserve the name before descending. A recursive reference cannot fall
@@ -99,27 +158,30 @@ func (r *streamReader) reserve(name []byte) *streamAnchor {
 }
 
 func (r *streamReader) target(depth int) (*streamAnchor, error) {
-	a := r.anchors[string(r.event.Anchor)]
+	e := &r.event
+	a := r.anchors[string(e.Anchor)]
 	if a == nil {
-		return nil, fmt.Errorf("line %d: unbound alias %q", r.event.StartMark.Line, r.event.Anchor)
+		return nil, r.errorAt(e.StartMark.Offset, fmt.Errorf("unknown anchor %q", e.Anchor))
 	}
 	if a.item == nil {
-		return nil, fmt.Errorf("%w: recursive alias %q", intact.ErrUnsupported, r.event.Anchor)
+		return nil, r.errorAt(e.StartMark.Offset, fmt.Errorf("%w: recursive alias %q", intact.ErrUnsupported, e.Anchor))
 	}
-	if a.size > r.remaining || depth+a.height-1 > maxStreamDepth {
-		return nil, fmt.Errorf("%w: expanded YAML alias too large", intact.ErrUnsupported)
+	if a.size > r.aliasBudget || depth+a.height-1 > maxStreamDepth {
+		return nil, r.errorAt(e.StartMark.Offset, fmt.Errorf("%w: alias expansion exceeds limits", intact.ErrUnsupported))
 	}
-	r.remaining -= a.size
-	streamInfo(a.item).pinned = true
+	r.aliasBudget -= a.size
+	r.values += a.size
+	r.info(a.item).pinned = true
 	return a, nil
 }
 
 func (r *streamReader) node(depth int, key *parser.Event) (*core.Item, int, error) {
-	if r.remaining == 0 || depth > maxStreamDepth {
-		return nil, 0, fmt.Errorf("%w: YAML tree exceeds limits", intact.ErrUnsupported)
-	}
 	e := r.event
-	item := &core.Item{Start: e.StartMark.Offset, End: e.EndMark.Offset}
+	if depth > maxStreamDepth {
+		return nil, 0, r.errorAt(e.StartMark.Offset, fmt.Errorf("%w: tree exceeds depth limit", intact.ErrUnsupported))
+	}
+	item := r.newItem()
+	item.Start, item.End = e.StartMark.Offset, e.EndMark.Offset
 	height := 1
 	if e.Type == parser.ALIAS_EVENT {
 		a, err := r.target(depth)
@@ -128,24 +190,26 @@ func (r *streamReader) node(depth int, key *parser.Event) (*core.Item, int, erro
 		}
 		item.Kind, item.Scalar = a.item.Kind, a.item.Scalar
 		item.Keys, item.Children = a.item.Keys, a.item.Children
-		streamInfo(item).alias = a.item
+		r.info(item).alias = a.item
 		r.locate(item, key, &e, depth)
 		return item, a.height, nil
 	}
-	before := r.remaining
-	r.remaining--
+	before := r.values
+	r.values++
 	a := r.reserve(e.Anchor)
-	var err error
 	if e.Type == parser.SCALAR_EVENT {
-		item.Kind, item.Scalar, err = scalarValue(&e)
+		var err error
+		if item.Kind, item.Scalar, err = scalarValue(&e); err != nil {
+			return nil, 0, r.errorAt(e.StartMark.Offset, err)
+		}
 	} else {
-		height, err = r.collection(item, depth)
-	}
-	if err != nil {
-		return nil, 0, fmt.Errorf("line %d: %w", e.StartMark.Line, err)
+		var err error
+		if height, err = r.collection(item, depth); err != nil {
+			return nil, 0, err
+		}
 	}
 	if a != nil {
-		*a = streamAnchor{item: item, size: before - r.remaining, height: height}
+		*a = streamAnchor{item: item, size: r.values - before, height: height}
 	}
 	r.locate(item, key, &e, depth)
 	return item, height, nil
@@ -158,12 +222,12 @@ func (r *streamReader) collection(item *core.Item, depth int) (int, error) {
 		kind, tag, flowStyle = intact.Object, "map", parser.Style(parser.FLOW_MAPPING_STYLE)
 	}
 	if t := string(r.event.Tag); t != "" && t != "!" && t != yamlTag+tag {
-		return 0, fmt.Errorf("%w: YAML %s with tag %q", intact.ErrUnsupported, tag, t)
+		return 0, r.errorAt(r.event.StartMark.Offset, fmt.Errorf("%w: %s with tag %q", intact.ErrUnsupported, tag, t))
 	}
 	item.Kind = kind
 	flow := r.event.Style == flowStyle
-	streamInfo(item).flow = flow
-	seen := make(map[string]bool)
+	r.info(item).flow = flow
+	var seen map[string]struct{}
 	height := 1
 	for {
 		if err := r.next(); err != nil {
@@ -176,13 +240,13 @@ func (r *streamReader) collection(item *core.Item, depth int) (int, error) {
 			}
 			return height, nil
 		case parser.TAIL_COMMENT_EVENT:
-			setStreamFoot(r.src, item, r.event.FootSpans)
+			r.setFoot(item, r.event.FootSpans)
 			continue
 		}
 		if len(item.Children) == 0 && mapping && !flow {
 			r.leadingComments(item, depth)
 		}
-		child, h, err := r.child(item, seen, depth+1)
+		child, h, err := r.child(item, &seen, depth+1)
 		if err != nil {
 			return 0, err
 		}
@@ -195,7 +259,7 @@ func (r *streamReader) collection(item *core.Item, depth int) (int, error) {
 	}
 }
 
-func (r *streamReader) child(parent *core.Item, seen map[string]bool, depth int) (*core.Item, int, error) {
+func (r *streamReader) child(parent *core.Item, seen *map[string]struct{}, depth int) (*core.Item, int, error) {
 	if parent.Kind == intact.Array {
 		return r.node(depth, nil)
 	}
@@ -204,11 +268,9 @@ func (r *streamReader) child(parent *core.Item, seen map[string]bool, depth int)
 	if err != nil {
 		return nil, 0, err
 	}
-	if seen[name] {
-		return nil, 0, fmt.Errorf("duplicate YAML key %q at line %d", name, key.StartMark.Line)
+	if !addKey(parent, seen, name) {
+		return nil, 0, r.errorAt(key.StartMark.Offset, fmt.Errorf("duplicate key %q", name))
 	}
-	seen[name] = true
-	parent.Keys = append(parent.Keys, name)
 	var keyAnchor *core.Item
 	if key.Type == parser.SCALAR_EVENT && len(key.Anchor) != 0 {
 		keyAnchor = r.anchors[string(key.Anchor)].item
@@ -218,9 +280,32 @@ func (r *streamReader) child(parent *core.Item, seen map[string]bool, depth int)
 	}
 	child, height, err := r.node(depth, &key)
 	if err == nil && keyAnchor != nil {
-		streamInfo(child).keyAnchor = keyAnchor
+		r.info(child).keyAnchor = keyAnchor
 	}
 	return child, height, err
+}
+
+// addKey appends name to the keys of parent. It reports false for a duplicate.
+func addKey(parent *core.Item, seen *map[string]struct{}, name string) bool {
+	if *seen == nil {
+		if len(parent.Keys) < keyIndexMin {
+			if slices.Contains(parent.Keys, name) {
+				return false
+			}
+			parent.Keys = append(parent.Keys, name)
+			return true
+		}
+		*seen = make(map[string]struct{}, 2*len(parent.Keys))
+		for _, k := range parent.Keys {
+			(*seen)[k] = struct{}{}
+		}
+	}
+	if _, ok := (*seen)[name]; ok {
+		return false
+	}
+	(*seen)[name] = struct{}{}
+	parent.Keys = append(parent.Keys, name)
+	return true
 }
 
 func (r *streamReader) key(depth int) (string, error) {
@@ -237,15 +322,17 @@ func (r *streamReader) key(depth int) (string, error) {
 	if e.Type == parser.SCALAR_EVENT {
 		kind, v, err := scalarValue(e)
 		if err != nil {
-			return "", err
+			return "", r.errorAt(e.StartMark.Offset, err)
 		}
 		if kind == intact.String {
 			if a := r.reserve(e.Anchor); a != nil {
-				a.item = &core.Item{Kind: kind, Scalar: v, Start: e.StartMark.Offset, End: e.EndMark.Offset}
+				a.item = r.newItem()
+				a.item.Kind, a.item.Scalar = kind, v
+				a.item.Start, a.item.End = e.StartMark.Offset, e.EndMark.Offset
 				a.size, a.height = 1, 1
 			}
 			return v.(string), nil
 		}
 	}
-	return "", fmt.Errorf("%w: non-string YAML key at line %d", intact.ErrUnsupported, e.StartMark.Line)
+	return "", r.errorAt(e.StartMark.Offset, fmt.Errorf("%w: key is not a string", intact.ErrUnsupported))
 }

@@ -1542,7 +1542,7 @@ func (parser *Parser) scanComments(scan_mark Mark) error {
 				}
 				parser.skipLine()
 			} else if parser.mark.Index >= seen {
-				text = parser.read(text)
+				text = parser.markComment(text)
 			} else {
 				parser.skip()
 			}
@@ -2041,7 +2041,7 @@ func (parser *Parser) scanLineComment(token_mark Mark) error {
 					if len(text) == 0 {
 						start_mark = parser.mark
 					}
-					text = parser.read(text)
+					text = parser.markComment(text)
 				} else {
 					parser.skip()
 				}
@@ -3095,6 +3095,17 @@ func (parser *Parser) inputWidth(w int) int {
 		return 2
 	}
 	return w
+}
+
+// markComment advances like read but keeps one '#' for each comment line
+// instead of the text. The parser uses only the line structure of comments;
+// Spans locate the text.
+func (parser *Parser) markComment(s []byte) []byte {
+	if len(s) == 0 || s[len(s)-1] == '\n' {
+		s = append(s, '#')
+	}
+	parser.skip()
+	return s
 }
 
 func (parser *Parser) skip() {
