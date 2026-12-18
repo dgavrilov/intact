@@ -198,18 +198,23 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 
 ### INI
 
+- The decoded UTF-8 document is limited to 64 MiB. Larger documents return `ErrUnsupported`.
+  Syntax errors report a one-based line and column. Columns count Unicode code points.
 - Section names and values are literal strings: no number conversion, interpolation or backslash
   continuation. A backslash is a literal character. Values occupy one line.
 - Keys use `=` or `:`. `;` or `#` after whitespace starts an inline comment; directly after the
-  delimiter it is data. Double the matching quote to escape it inside a quoted value.
+  delimiter it is data. A comment can follow a closing quote or `]` without a space.
+  Double the matching quote to escape it inside a quoted value.
 - Root keys before the first section are addressed directly: `At("key")`. Sections:
   `At("section", "key")`. Add an empty section with `At("name").Set(map[string]string{})`.
 - Duplicate keys or sections and a root key with the same name as a section are syntax errors.
-- A section foot is the comment block after its last key, before blank lines or the next header. A
-  new foot before a header gets a blank line after it. The root foot follows the last root key; with
-  sections and no root keys there is no root foot. A comment block at the file start that a blank
-  line separates from the rest is detached. So is a block at the end of the file after a blank line:
-  deleting the last section keeps it.
+- A comment block immediately above a section header belongs to that header. A block after the
+  last key belongs to its section if a blank line or the end of the file follows it. A new foot
+  before a header gets a blank line after it. The root foot follows the last root key; with
+  sections and no root keys there is no root foot.
+- Deleting a section keeps detached comments between its keys and after the section. The first
+  root key goes below a file header separated by a blank line. Spaces and tabs around comment
+  text are preserved when the text changes and are not part of the returned text.
 
 ### JSON and JSONC
 

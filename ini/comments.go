@@ -8,21 +8,33 @@ import (
 	"github.com/dgavrilov/intact/internal/core"
 )
 
+// For a blank comment all padding belongs to the marker.
+func commentSpan(src []byte, mark, end int) (int, int) {
+	start := skip(src, mark+1, end)
+	return start, trim(src, start, end)
+}
+
 func bodies(src []byte, rows []row) []string {
-	var lines []string
-	for _, r := range rows {
-		start := skip(src, r.start, r.end)
-		lines = append(lines, string(src[skip(src, start+1, r.end):r.end]))
+	if len(rows) == 0 {
+		return nil
+	}
+	lines := make([]string, len(rows))
+	for i, r := range rows {
+		start, end := commentSpan(src, skip(src, r.start, r.end), r.end)
+		lines[i] = string(src[start:end])
 	}
 	return lines
 }
+
 func readComments(src []byte, l *layout) intact.Comments {
 	c := intact.Comments{Head: bodies(src, l.head), Foot: bodies(src, l.foot)}
 	if l.comment >= 0 {
-		c.Line = string(src[skip(src, l.comment+1, l.end):l.end])
+		start, end := commentSpan(src, l.comment, l.end)
+		c.Line = string(src[start:end])
 	}
 	return c
 }
+
 func (backend) Comments(src []byte, _ *core.Item, _ []any, x *core.Item) (intact.Comments, error) {
 	return readComments(src, layoutOf(x)), nil
 }
@@ -30,30 +42,34 @@ func (backend) Comments(src []byte, _ *core.Item, _ []any, x *core.Item) (intact
 func block(src []byte, rows []row, lines []string, indent, eol string, final bool) string {
 	var out strings.Builder
 	for i, text := range lines {
-		prefix := indent + "; "
 		sep := eol
-		if len(rows) > 0 {
+		var suffix []byte
+		if len(rows) == 0 {
+			out.WriteString(indent)
+			out.WriteString("; ")
+		} else {
 			r := rows[min(i, len(rows)-1)]
-			mark := skip(src, r.start, r.end)
-			prefix = string(src[r.start:skip(src, mark+1, r.end)])
+			start, end := commentSpan(src, skip(src, r.start, r.end), r.end)
+			out.Write(src[r.start:start])
+			if i < len(rows) {
+				suffix = src[end:r.end]
+			}
 			sep = ending(src, r)
 		}
-		out.WriteString(prefix)
 		out.WriteString(text)
+		out.Write(suffix)
 		if final || i < len(lines)-1 {
 			out.WriteString(sep)
 		}
 	}
 	return out.String()
 }
+
 func changeComments(src []byte, root, x *core.Item, c intact.Comments) ([]byte, error) {
 	l := layoutOf(x)
 	old := readComments(src, l)
 	eol := ending(src, l.row)
-	indent := string(src[l.start:l.keyStart])
-	if x.Kind == intact.Object {
-		indent = ""
-	}
+	indent := string(src[l.start:skip(src, l.start, l.end)])
 	if x == root && (len(c.Head) > 0 || c.Line != "") {
 		return nil, intact.ErrUnsupported
 	}
@@ -113,9 +129,9 @@ func setLine(src []byte, l *layout, text string) []byte {
 	if l.comment < 0 {
 		return core.Splice(src, l.end, l.end, []byte(" ; "+text))
 	}
-	start := skip(src, l.comment+1, l.end)
 	if text == "" {
-		start = trim(src, l.start, l.comment)
+		return core.Splice(src, trim(src, l.start, l.comment), l.end, nil)
 	}
-	return core.Splice(src, start, l.end, []byte(text))
+	start, end := commentSpan(src, l.comment, l.end)
+	return core.Splice(src, start, end, []byte(text))
 }
