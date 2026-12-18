@@ -23,7 +23,7 @@ func TestAddComments(t *testing.T) {
 	if got, err := d.At().Comments(); err != nil || !reflect.DeepEqual(got.Foot, []string{"end"}) {
 		t.Fatal(got, err)
 	}
-	check(t, d, d.At("c").Set([]float64{1, 2.5}), "{\r\n  \"a\": 1,\r\n  \"b\": 2,\r\n  \"c\": [1.0,2.5]\r\n}\r\n// end")
+	check(t, d, d.At("c").Set([]float64{1, 2.5}), "{\r\n  \"a\": 1,\r\n  \"b\": 2,\r\n  \"c\": [\r\n    1.0,\r\n    2.5\r\n  ]\r\n}\r\n// end")
 }
 
 func TestTrailingCommentWithoutNewline(t *testing.T) {

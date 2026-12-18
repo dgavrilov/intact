@@ -7,8 +7,7 @@ package parser
 
 import (
 	"bytes"
-	"encoding/json"
-	"fmt"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -47,14 +46,58 @@ func AppendString(b []byte, v string) []byte {
 	return append(b, '"')
 }
 
-// DecodeString decodes a validated JSON string.
-func (b Literal) DecodeString() (string, error) {
-	if bytes.IndexByte(b, '\\') < 0 {
-		return string(b[1 : len(b)-1]), nil
+// DecodeString decodes a string that the scanner has validated: its escapes
+// are complete and its surrogates are paired.
+func (b Literal) DecodeString() string {
+	body := b[1 : len(b)-1]
+	i := bytes.IndexByte(body, '\\')
+	if i < 0 {
+		return string(body)
 	}
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
-		return "", fmt.Errorf("decode JSON string: %w", err)
+	out := make([]byte, 0, len(body))
+	for i >= 0 {
+		out = append(out, body[:i]...)
+		c := body[i+1]
+		body = body[i+2:]
+		switch c {
+		case 'b':
+			out = append(out, '\b')
+		case 'f':
+			out = append(out, '\f')
+		case 'n':
+			out = append(out, '\n')
+		case 'r':
+			out = append(out, '\r')
+		case 't':
+			out = append(out, '\t')
+		case 'u':
+			r := hex4(body)
+			body = body[4:]
+			if utf16.IsSurrogate(r) {
+				r = utf16.DecodeRune(r, hex4(body[2:]))
+				body = body[6:]
+			}
+			out = utf8.AppendRune(out, r)
+		default:
+			out = append(out, c)
+		}
+		i = bytes.IndexByte(body, '\\')
 	}
-	return s, nil
+	return string(append(out, body...))
+}
+
+func hex4(b []byte) rune {
+	var r rune
+	for _, c := range b[:4] {
+		switch {
+		case c <= '9':
+			c -= '0'
+		case c <= 'F':
+			c -= 'A' - 10
+		default:
+			c -= 'a' - 10
+		}
+		r = r<<4 | rune(c)
+	}
+	return r
 }

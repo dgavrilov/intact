@@ -230,6 +230,9 @@ document that the package cannot represent returns `ErrUnsupported`, not `ErrSyn
 - Unpaired Unicode surrogates in strings or keys are syntax errors. Error positions count lines and
   Unicode code points starting at one.
 - `Set` and `Insert` reject invalid `json.Number` tokens with `ErrTypeMismatch`.
+- A new non-empty array or object gets one line per member in a parent that spans several lines, and
+  stays on one line in a one-line parent. A replaced array or object keeps its own choice. On one
+  line, the blanks after `:` and `,` follow the nearby members.
 - Duplicate keys are syntax errors. An integer outside `int64` and a number outside `float64` keep
   their token: `Kind` stays `Integer` or `Float`, `AsInt`/`AsFloat` return `ErrOutOfRange` and
   `Value` returns `json.Number`. Setting that `json.Number` back changes nothing.

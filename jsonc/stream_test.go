@@ -2,6 +2,7 @@ package jsonc_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,6 +25,34 @@ func TestUnicodeEscapes(t *testing.T) {
 	}
 	d := parse(t, `{"\ud834\udd1e":"\\uD800"}`)
 	check(t, d, d.At("\U0001D11E").Set(`\uD800`), `{"\ud834\udd1e":"\\uD800"}`)
+}
+
+// Objects with keyIndexMin keys or more find duplicates through a key index.
+func TestDuplicateKeys(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{3, 40} {
+		var b strings.Builder
+		b.WriteString("{")
+		for i := range n {
+			fmt.Fprintf(&b, "%q:%d,", fmt.Sprint("k", i), i)
+		}
+		b.WriteString(`"k1":0}`)
+		if _, err := jsonc.Parse([]byte(b.String())); err == nil || !strings.Contains(err.Error(), `duplicate key "k1"`) {
+			t.Errorf("%d keys: got %v", n, err)
+		}
+	}
+}
+
+func TestInvalidNumber(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"01", "+1", "1.", ".5", "-", "1e"} {
+		if _, err := jsonc.Parse([]byte(src)); err == nil || !strings.HasSuffix(err.Error(), "invalid number") {
+			t.Errorf("%s: got %v", src, err)
+		}
+	}
+	if _, err := jsonc.Parse([]byte("nul")); err == nil || !strings.HasSuffix(err.Error(), "invalid JSON literal") {
+		t.Errorf("nul: got %v", err)
+	}
 }
 
 func TestPositions(t *testing.T) {

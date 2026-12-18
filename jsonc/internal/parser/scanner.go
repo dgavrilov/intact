@@ -77,10 +77,12 @@ func literal(n int, b []byte) (Literal, int, error) {
 		switch lit := Literal(b[n0:n:n]); {
 		case len(lit) == 0:
 			return nil, n0, newInvalidCharacterError(b[n0:], "at start of value")
-		case !json.Valid(lit):
-			return nil, n0, errors.New("invalid JSON literal")
-		default:
+		case json.Valid(lit):
 			return lit, n, nil
+		case bytes.IndexByte([]byte("+-.0123456789"), lit[0]) >= 0:
+			return nil, n0, errors.New("invalid number")
+		default:
+			return nil, n0, errors.New("invalid JSON literal")
 		}
 	}
 }

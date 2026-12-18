@@ -6,20 +6,15 @@ import (
 	"github.com/dgavrilov/intact/jsonc/internal/parser"
 )
 
-func setLiteral(n *core.Item, value parser.Literal) error {
+func setLiteral(n *core.Item, value parser.Literal) {
 	switch value[0] {
 	case 'n':
 		n.Kind = intact.Null
 	case 't', 'f':
 		n.Kind, n.Scalar = intact.Bool, value[0] == 't'
 	case '"':
-		s, err := value.DecodeString()
-		if err != nil {
-			return err
-		}
-		n.Kind, n.Scalar = intact.String, s
+		n.Kind, n.Scalar = intact.String, value.DecodeString()
 	default:
 		n.Kind, n.Scalar = core.ParseNumber(value)
 	}
-	return nil
 }

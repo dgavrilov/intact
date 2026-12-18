@@ -49,7 +49,7 @@ func nextComment(src []byte, start, end int) comment {
 }
 
 func lineComment(src []byte, n *core.Item) comment {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	c := nextComment(src, n.End, e.next)
 	// A block between a comma and the next token may describe either sibling.
 	if c.end != 0 && e.comma != 0 && c.start > e.comma && src[c.start+1] == '*' &&
@@ -63,7 +63,7 @@ func lineComment(src []byte, n *core.Item) comment {
 }
 
 func headStart(src []byte, n *core.Item) int {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	pos, start := e.prev, e.start
 	own := e.index <= 0
 	for {
@@ -90,7 +90,7 @@ func headStart(src []byte, n *core.Item) int {
 }
 
 func headComments(src []byte, n *core.Item) []comment {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	pos := n.From
 	if e.index < 0 {
 		pos = headStart(src, n)
@@ -112,7 +112,7 @@ func headComments(src []byte, n *core.Item) []comment {
 func extent(src []byte, n *core.Item) (int, int) {
 	to := max(n.End, lineComment(src, n).end, linePos(src, n))
 	// A container's internal foot is already inside n.End.
-	for end := n.Meta.(entry).comma; to < end; {
+	for end := n.Meta.(*entry).comma; to < end; {
 		c := nextComment(src, to, end)
 		if c.end == 0 {
 			break
@@ -138,11 +138,11 @@ func footComments(src []byte, n *core.Item) []comment {
 		pos := n.Start + 1
 		if len(n.Children) > 0 {
 			last := n.Children[len(n.Children)-1]
-			pos = max(last.End, last.Meta.(entry).comma+1, lineComment(src, last).end)
+			pos = max(last.End, last.Meta.(*entry).comma+1, lineComment(src, last).end)
 		}
 		collect(pos, n.End-1)
 	}
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	end := e.comma
 	if e.index < 0 {
 		end = len(src)
@@ -244,7 +244,7 @@ func (w *commentEdit) removeComment(c comment, line bool) {
 }
 
 func (w *commentEdit) addHead(n *core.Item, values []string) {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	sep := newline(w.src, e.start) + string(indent(w.src, e.start))
 	start, prefix := e.start, ""
 	if e.index > 0 && bytes.IndexByte(w.src[e.prev:e.start], '\n') < 0 {
@@ -278,7 +278,7 @@ func (w *commentEdit) setLine(n *core.Item, line comment, value string) error {
 // linePos puts a new line comment after the comma only when the comma is on
 // the same line and the line ends after it.
 func linePos(src []byte, n *core.Item) int {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	pos := max(n.End, e.comma+1)
 	if bytes.IndexByte(src[n.End:pos], '\n') >= 0 ||
 		(e.comma != 0 && !bytes.HasPrefix(bytes.TrimLeft(src[pos:], " \t\r"), []byte("\n"))) {
@@ -293,7 +293,7 @@ func (w *commentEdit) addFoot(n *core.Item, foot []comment, line comment, want i
 		return err
 	}
 	nl := newline(w.src, pos)
-	prefix, suffix := nl+pad, nl+string(indent(w.src, n.Meta.(entry).start))
+	prefix, suffix := nl+pad, nl+string(indent(w.src, n.Meta.(*entry).start))
 	if left := lineStart(w.src, pos); len(bytes.TrimSpace(w.src[left:pos])) == 0 {
 		pos = left
 		prefix, suffix = pad, nl
@@ -306,7 +306,7 @@ func (w *commentEdit) addFoot(n *core.Item, foot []comment, line comment, want i
 
 // footPos returns the position and indent for new foot comments.
 func (w *commentEdit) footPos(n *core.Item, foot []comment, line comment) (int, string, error) {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	switch {
 	case len(foot) > 0:
 		last := foot[len(foot)-1]
@@ -317,7 +317,7 @@ func (w *commentEdit) footPos(n *core.Item, foot []comment, line comment) (int, 
 	case n.Kind == intact.Array || n.Kind == intact.Object:
 		pad := string(indent(w.src, e.start)) + "  "
 		if len(n.Children) > 0 {
-			pad = string(indent(w.src, n.Children[0].Meta.(entry).start))
+			pad = string(indent(w.src, n.Children[0].Meta.(*entry).start))
 		}
 		return n.End - 1, pad, nil
 	default:

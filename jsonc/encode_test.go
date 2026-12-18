@@ -9,6 +9,29 @@ import (
 	"github.com/dgavrilov/intact"
 )
 
+// New containers follow the layout of their parent or of the replaced container.
+func TestContainerLayout(t *testing.T) {
+	t.Parallel()
+	value := map[string]any{"x": int64(1), "y": []any{int64(1), map[string]any{}}}
+	for name, tc := range map[string]struct {
+		src  string
+		path []any
+		want string
+	}{
+		"replace scalar":       {"{\r\n  \"a\": 1\r\n}", []any{"a"}, "{\r\n  \"a\": {\r\n    \"x\": 1,\r\n    \"y\": [\r\n      1,\r\n      {}\r\n    ]\r\n  }\r\n}"},
+		"new member with tabs": {"{\n\t\"a\": 1\n}", []any{"n"}, "{\n\t\"a\": 1,\n\t\"n\": {\n\t\t\"x\": 1,\n\t\t\"y\": [\n\t\t\t1,\n\t\t\t{}\n\t\t]\n\t}\n}"},
+		"one-line container":   {"{\n  \"a\": [1, 2]\n}", []any{"a"}, "{\n  \"a\": {\"x\": 1, \"y\": [1, {}]}\n}"},
+		"compact document":     {`{"a":1,"b":2}`, []any{"a"}, `{"a":{"x":1,"y":[1,{}]},"b":2}`},
+		"empty one-line":       {`{"a": {}}`, []any{"a", "k"}, `{"a": {"k": {"x": 1, "y": [1, {}]}}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d := parse(t, tc.src)
+			check(t, d, d.At(tc.path...).Set(value), tc.want)
+		})
+	}
+}
+
 func TestSetValueEncoding(t *testing.T) {
 	for _, tc := range []struct {
 		value     any
@@ -33,11 +56,11 @@ func TestSetValueEncoding(t *testing.T) {
 		{value: json.Number("12"), set: `{"x": 12}`, ins: `[12,0]`},
 		{value: json.Number("1.5"), set: `{"x": 1.5}`, ins: `[1.5,0]`},
 		{value: []any{}, set: `{"x": []}`, ins: `[[],0]`},
-		{value: []any{nil, 1, []any{"a"}}, set: `{"x": [null,1,["a"]]}`, ins: `[[null,1,["a"]],0]`},
+		{value: []any{nil, 1, []any{"a"}}, set: `{"x": [null, 1, ["a"]]}`, ins: `[[null,1,["a"]],0]`},
 		{value: map[string]any{}, set: `{"x": {}}`, ins: `[{},0]`},
 		{
 			value: map[string]any{"b": 1, "a": []any{2.0}, "c": map[string]any{"z": nil, "y": false}},
-			set:   `{"x": {"a":[2.0],"b":1,"c":{"y":false,"z":null}}}`,
+			set:   `{"x": {"a": [2.0], "b": 1, "c": {"y": false, "z": null}}}`,
 			ins:   `[{"a":[2.0],"b":1,"c":{"y":false,"z":null}},0]`,
 		},
 		{value: math.NaN(), wantError: intact.ErrUnsupported},

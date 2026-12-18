@@ -3,6 +3,7 @@ package jsonc
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
@@ -11,9 +12,32 @@ import (
 )
 
 type stream struct {
-	reader parser.Reader
-	src    []byte
-	format string
+	reader  parser.Reader
+	src     []byte
+	format  string
+	items   []core.Item
+	entries []entry
+}
+
+const chunkSize = 64
+
+// item and newEntry allocate in chunks.
+func (s *stream) item() *core.Item {
+	if len(s.items) == 0 {
+		s.items = make([]core.Item, chunkSize)
+	}
+	n := &s.items[0]
+	s.items = s.items[1:]
+	return n
+}
+
+func (s *stream) newEntry() *entry {
+	if len(s.entries) == 0 {
+		s.entries = make([]entry, chunkSize)
+	}
+	e := &s.entries[0]
+	s.entries = s.entries[1:]
+	return e
 }
 
 func readStream(src []byte, strict bool) (*core.Item, error) {
@@ -28,7 +52,7 @@ func readStream(src []byte, strict bool) (*core.Item, error) {
 	if err := s.reader.Finish(); err != nil {
 		return nil, s.at(s.reader.Position(), err)
 	}
-	root.Meta = entry{start: root.Start, next: len(src), index: -1}
+	root.Meta = &entry{start: root.Start, next: len(src), index: -1}
 	return root, nil
 }
 
@@ -47,7 +71,8 @@ func (s *stream) value(depth int) (*core.Item, error) {
 	if err != nil {
 		return nil, s.at(s.reader.Position(), err)
 	}
-	n := &core.Item{Start: t.Start}
+	n := s.item()
+	n.Start = t.Start
 	switch t.Kind {
 	case '{':
 		n.Kind = intact.Object
@@ -56,9 +81,7 @@ func (s *stream) value(depth int) (*core.Item, error) {
 		n.Kind = intact.Array
 		err = s.collection(n, ']', depth)
 	default:
-		if err = setLiteral(n, t.Literal); err != nil {
-			return nil, s.at(t.Start, err)
-		}
+		setLiteral(n, t.Literal)
 	}
 	if err != nil {
 		return nil, err
@@ -72,33 +95,40 @@ func (s *stream) member(n *core.Item) (int, error) {
 	if err != nil {
 		return 0, s.at(s.reader.Position(), err)
 	}
-	name, err := key.Literal.DecodeString()
-	if err != nil {
-		return 0, s.at(key.Start, err)
-	}
-	n.Keys = append(n.Keys, name)
+	n.Keys = append(n.Keys, key.Literal.DecodeString())
 	return key.Start + len(key.Literal), nil
 }
+
+// Smaller objects find duplicate keys by a linear search.
+const keyIndexMin = 16
 
 // Check the completed object so the temporary index needs only one allocation
 // plan and nested objects do not hold live indexes at the same time.
 func (s *stream) uniqueKeys(n *core.Item) error {
-	if len(n.Keys) < 2 {
+	if len(n.Keys) < keyIndexMin {
+		for i := 1; i < len(n.Keys); i++ {
+			if slices.Contains(n.Keys[:i], n.Keys[i]) {
+				return s.duplicate(n, i)
+			}
+		}
 		return nil
 	}
 	seen := make(map[string]struct{}, len(n.Keys))
 	for i, name := range n.Keys {
 		if _, ok := seen[name]; ok {
-			pos := n.Children[i].Meta.(entry).start
-			return s.at(pos, fmt.Errorf("duplicate key %.80q", name))
+			return s.duplicate(n, i)
 		}
 		seen[name] = struct{}{}
 	}
 	return nil
 }
 
+func (s *stream) duplicate(n *core.Item, i int) error {
+	return s.at(n.Children[i].Meta.(*entry).start, fmt.Errorf("duplicate key %.80q", n.Keys[i]))
+}
+
 func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
-	var e entry
+	var e *entry
 	prev := n.Start + 1
 	for {
 		i := len(n.Children)
@@ -110,7 +140,6 @@ func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
 		if i > 0 {
 			child := n.Children[i-1]
 			e.comma, e.next = comma, s.reader.Position()
-			child.Meta = e
 			child.From, child.To = extent(s.src, child)
 			prev = child.End
 		}
@@ -118,7 +147,8 @@ func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
 			s.reader.Close()
 			return s.uniqueKeys(n)
 		}
-		e = entry{start: s.reader.Position(), prev: prev, index: i}
+		e = s.newEntry()
+		*e = entry{start: s.reader.Position(), prev: prev, index: i}
 		if n.Kind == intact.Object {
 			e.keyEnd, err = s.member(n)
 			if err != nil {
@@ -129,6 +159,7 @@ func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
 		if err != nil {
 			return err
 		}
+		child.Meta = e
 		n.Children = append(n.Children, child)
 	}
 }

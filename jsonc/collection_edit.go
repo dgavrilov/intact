@@ -11,7 +11,7 @@ import (
 func colon(src []byte, parent *core.Item) []byte {
 	if len(parent.Children) > 0 {
 		last := parent.Children[len(parent.Children)-1]
-		gap := src[last.Meta.(entry).keyEnd:last.Start]
+		gap := src[last.Meta.(*entry).keyEnd:last.Start]
 		if !bytes.ContainsAny(gap, "/\r\n") {
 			return gap
 		}
@@ -33,15 +33,15 @@ func separator(src []byte, p *core.Item, i int) []byte {
 		return nil
 	}
 	ref := p.Children[min(i, len(p.Children)-1)]
-	e := ref.Meta.(entry)
+	e := ref.Meta.(*entry)
 	if bytes.IndexByte(src[e.prev:e.start], '\n') >= 0 {
 		return append([]byte(newline(src, e.prev)), indent(src, e.start)...)
 	}
 	if len(p.Children) > 1 {
 		if i == 0 {
-			e = p.Children[1].Meta.(entry)
+			e = p.Children[1].Meta.(*entry)
 		}
-		first = p.Children[e.index-1].Meta.(entry).comma + 1
+		first = p.Children[e.index-1].Meta.(*entry).comma + 1
 	}
 	gap := src[first:e.start]
 	return gap[:len(gap)-len(bytes.TrimLeft(gap, " \t"))]
@@ -52,7 +52,7 @@ func insert(src []byte, p *core.Item, index int, value []byte) ([]byte, error) {
 	if index < len(p.Children) {
 		n := p.Children[index]
 		// A comment between a comma and a value on one line has no owner.
-		if n.From < n.Meta.(entry).start && bytes.IndexByte(sep, '\n') < 0 {
+		if n.From < n.Meta.(*entry).start && bytes.IndexByte(sep, '\n') < 0 {
 			return nil, fmt.Errorf("%w: the head comment of element %d would lose its owner", intact.ErrUnsupported, index)
 		}
 		pos := n.From
@@ -75,7 +75,7 @@ func insert(src []byte, p *core.Item, index int, value []byte) ([]byte, error) {
 // child does not own would become the line comment of the new value.
 func appendLast(src []byte, p *core.Item, sep, value []byte) ([]byte, error) {
 	last := p.Children[len(p.Children)-1]
-	e := last.Meta.(entry)
+	e := last.Meta.(*entry)
 	line := lineComment(src, last)
 	end := max(last.End, e.comma+1, line.end)
 	if c := nextComment(src, end, p.End-1); c.end != 0 && bytes.IndexByte(src[end:c.start], '\n') < 0 {
@@ -112,7 +112,7 @@ func appendLast(src []byte, p *core.Item, sep, value []byte) ([]byte, error) {
 }
 
 func remove(src []byte, p, n *core.Item) []byte {
-	e := n.Meta.(entry)
+	e := n.Meta.(*entry)
 	start := n.From
 	last := max(n.End, e.comma+1, lineComment(src, n).end)
 	start, end := wholeLine(src, start, last)
@@ -120,7 +120,7 @@ func remove(src []byte, p, n *core.Item) []byte {
 		start = lineStart(src, start)
 	}
 	if e.index > 0 && e.index == len(p.Children)-1 {
-		prev := p.Children[e.index-1].Meta.(entry).comma
+		prev := p.Children[e.index-1].Meta.(*entry).comma
 		if len(bytes.Trim(src[prev+1:start], " \t")) == 0 {
 			start = prev + 1
 		}
