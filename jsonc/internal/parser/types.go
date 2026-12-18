@@ -4,16 +4,15 @@
 
 package parser
 
-// Value records a token or collection and its half-open byte range.
-type Value struct {
-	Value                  any // Literal, *Object, or *Array
-	StartOffset, EndOffset int
-	Comma                  int // zero if no comma follows the value
+// Token describes a value start. Collections carry only their opening bracket.
+type Token struct {
+	Literal Literal
+	Start   int
+	Kind    byte
 }
 
-// Object keeps members in source order, including duplicate names.
-type Object struct{ Members []member }
-
-// Array holds the values between brackets.
-type Array struct{ Elements []Value }
-type member struct{ Name, Value Value }
+// Key records the original spelling of an object member name.
+type Key struct {
+	Literal Literal
+	Start   int
+}

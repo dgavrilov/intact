@@ -6,6 +6,7 @@
 package parser
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"unicode/utf8"
@@ -14,11 +15,9 @@ import (
 // Literal holds the source bytes of a JSON scalar.
 type Literal []byte
 
-// String constructs a JSON literal for string.
-// Invalid UTF-8 is mangled with the Unicode replacement character.
-func String(v string) Literal {
-	// Format according to RFC 8785, section 3.2.2.2.
-	b := make([]byte, 0, len(`"`)+len(v)+len(`"`))
+// AppendString appends a quoted JSON string to b.
+func AppendString(b []byte, v string) []byte {
+	const hex = "0123456789abcdef"
 	b = append(b, '"')
 	for _, r := range v {
 		switch {
@@ -39,42 +38,23 @@ func String(v string) Literal {
 			case '"':
 				b = append(b, `\"`...)
 			default:
-				b = append(b, fmt.Sprintf(`\u%04x`, r)...)
+				b = append(b, '\\', 'u', '0', '0', hex[r>>4], hex[r&15])
 			}
 		default:
 			b = utf8.AppendRune(b, r)
 		}
 	}
-	b = append(b, '"')
-	return Literal(b)
+	return append(b, '"')
 }
 
-// Kind returns the first byte of the literal, or '0' for any number.
-func (b Literal) Kind() byte {
-	if len(b) == 0 {
-		return 0
+// DecodeString decodes a validated JSON string.
+func (b Literal) DecodeString() (string, error) {
+	if bytes.IndexByte(b, '\\') < 0 {
+		return string(b[1 : len(b)-1]), nil
 	}
-	switch k := b[0]; k {
-	case 'n', 'f', 't', '"':
-		return k
-	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-		return '0'
-	default:
-		return 0
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return "", fmt.Errorf("decode JSON string: %w", err)
 	}
-}
-
-// Bool returns the value for a JSON boolean.
-// It returns false if the literal is not a JSON boolean.
-func (b Literal) Bool() bool {
-	return string(b) == "true"
-}
-
-// String returns the unescaped string value for a JSON string.
-// For other JSON kinds, this returns the raw JSON representation.
-func (b Literal) String() (s string) {
-	if b.Kind() == '"' && json.Unmarshal(b, &s) == nil {
-		return s
-	}
-	return string(b)
+	return s, nil
 }

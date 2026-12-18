@@ -52,10 +52,10 @@ func insert(src []byte, p *core.Item, index int, value []byte) ([]byte, error) {
 	if index < len(p.Children) {
 		n := p.Children[index]
 		// A comment between a comma and a value on one line has no owner.
-		if len(headComments(src, n)) > 0 && bytes.IndexByte(sep, '\n') < 0 {
+		if n.From < n.Meta.(entry).start && bytes.IndexByte(sep, '\n') < 0 {
 			return nil, fmt.Errorf("%w: the head comment of element %d would lose its owner", intact.ErrUnsupported, index)
 		}
-		pos := headStart(src, n)
+		pos := n.From
 		return core.Splice(src, pos, pos, append(append(value, ','), sep...)), nil
 	}
 	if index == 0 {
@@ -113,7 +113,7 @@ func appendLast(src []byte, p *core.Item, sep, value []byte) ([]byte, error) {
 
 func remove(src []byte, p, n *core.Item) []byte {
 	e := n.Meta.(entry)
-	start := headStart(src, n)
+	start := n.From
 	last := max(n.End, e.comma+1, lineComment(src, n).end)
 	start, end := wholeLine(src, start, last)
 	if end == p.End-1 && len(bytes.TrimSpace(src[lineStart(src, start):start])) == 0 {

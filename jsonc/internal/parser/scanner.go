@@ -10,43 +10,62 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"unicode"
 	"unicode/utf8"
 )
 
-func lineColumn(b []byte, n int) (line, column int) {
-	line = 1 + bytes.Count(b[:n], []byte("\n"))
-	column = 1 + n - (bytes.LastIndexByte(b[:n], '\n') + len("\n"))
-	return line, column
+func unicodeEscape(b []byte) (uint64, bool) {
+	if len(b) < 6 || b[0] != '\\' || b[1] != 'u' {
+		return 0, false
+	}
+	code, err := strconv.ParseUint(string(b[2:6]), 16, 16)
+	return code, err == nil
+}
+
+func scanEscape(b []byte, i int) (int, error) {
+	if i+1 == len(b) {
+		return len(b), io.ErrUnexpectedEOF
+	}
+	if bytes.IndexByte([]byte(`"\/bfnrt`), b[i+1]) >= 0 {
+		return i + 1, nil
+	}
+	code, ok := unicodeEscape(b[i:])
+	if !ok {
+		return i + 1, errors.New("invalid string escape")
+	}
+	if code < 0xd800 || code > 0xdfff {
+		return i + 5, nil
+	}
+	low, valid := unicodeEscape(b[i+6:])
+	if code >= 0xdc00 || !valid || low < 0xdc00 || low > 0xdfff {
+		return i, errors.New("unpaired Unicode surrogate")
+	}
+	return i + 11, nil
+}
+
+func scanString(start int, b []byte) (Literal, int, error) {
+	for i := start + 1; i < len(b); i++ {
+		switch {
+		case b[i] == '"':
+			return Literal(b[start : i+1 : i+1]), i + 1, nil
+		case b[i] < ' ':
+			return nil, i, errors.New("control character in string")
+		case b[i] == '\\':
+			var err error
+			i, err = scanEscape(b, i)
+			if err != nil {
+				return nil, i, err
+			}
+		}
+	}
+	return nil, len(b), fmt.Errorf("parsing string: %w", io.ErrUnexpectedEOF)
 }
 
 func literal(n int, b []byte) (Literal, int, error) {
 	switch b[n] {
-	// Parse strings.
 	case '"':
-		n0 := n
-		n++
-		var inEscape bool
-		for {
-			switch {
-			case len(b) == n:
-				return nil, n, fmt.Errorf("parsing string: %w", io.ErrUnexpectedEOF)
-			case inEscape:
-				inEscape = false
-			case b[n] == '\\':
-				inEscape = true
-			case b[n] == '"':
-				n++
-				lit := Literal(b[n0:n:n])
-				if !json.Valid(lit) {
-					return nil, n0, fmt.Errorf("invalid literal: %s", lit)
-				}
-				return lit, n, nil
-			}
-			n++
-		}
-
-	// Parse null, booleans, and numbers.
+		return scanString(n, b)
 	default:
 		n0 := n
 		for len(b) > n && (b[n] == '-' || b[n] == '+' || b[n] == '.' ||
@@ -59,7 +78,7 @@ func literal(n int, b []byte) (Literal, int, error) {
 		case len(lit) == 0:
 			return nil, n0, newInvalidCharacterError(b[n0:], "at start of value")
 		case !json.Valid(lit):
-			return nil, n0, fmt.Errorf("invalid literal: %s", lit)
+			return nil, n0, errors.New("invalid JSON literal")
 		default:
 			return lit, n, nil
 		}

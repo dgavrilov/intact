@@ -20,11 +20,11 @@ func appendValue(dst []byte, value any) ([]byte, error) {
 	case nil:
 		return append(dst, "null"...), nil
 	case string:
-		return append(dst, parser.String(x)...), nil
+		return parser.AppendString(dst, x), nil
 	case bool:
 		return strconv.AppendBool(dst, x), nil
 	case json.Number:
-		return appendNumber(dst, x)
+		return append(dst, x...), nil
 	case int64:
 		return strconv.AppendInt(dst, x, 10), nil
 	case float64:
@@ -36,14 +36,6 @@ func appendValue(dst []byte, value any) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("%w: JSON value %T", intact.ErrUnsupported, value)
 	}
-}
-
-func appendNumber(dst []byte, x json.Number) ([]byte, error) {
-	token, err := json.Marshal(x)
-	if err != nil || len(x) == 0 {
-		return nil, intact.ErrTypeMismatch
-	}
-	return append(dst, token...), nil
 }
 
 func appendFloat(dst []byte, x float64) ([]byte, error) {
@@ -79,7 +71,7 @@ func appendObject(dst []byte, x map[string]any) ([]byte, error) {
 		if i > 0 {
 			dst = append(dst, ',')
 		}
-		dst = append(append(dst, parser.String(k)...), ':')
+		dst = append(parser.AppendString(dst, k), ':')
 		var err error
 		if dst, err = appendValue(dst, x[k]); err != nil {
 			return nil, err

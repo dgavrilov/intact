@@ -2,11 +2,64 @@ package jsonc_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/jsonc"
 )
+
+func TestUnicodeEscapes(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{`"\ud800"`, `"\uDFFF"`, `"\ud800\u0041"`, `{"\uD800":1}`, `"\uD800\\uDC00"`} {
+		for _, strict := range []bool{false, true} {
+			p := jsonc.Parse
+			if strict {
+				p = jsonc.ParseStrict
+			}
+			if _, err := p([]byte(src)); !errors.Is(err, intact.ErrSyntax) {
+				t.Errorf("strict=%v: %s: %v", strict, src, err)
+			}
+		}
+	}
+	d := parse(t, `{"\ud834\udd1e":"\\uD800"}`)
+	check(t, d, d.At("\U0001D11E").Set(`\uD800`), `{"\ud834\udd1e":"\\uD800"}`)
+}
+
+func TestPositions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, want string }{
+		{"{\r\n\"я\": ?}", "line 2, column 6"},
+		{`{"я":0,"\u044f":1}`, "line 1, column 8"},
+		{`["private\q"]`, "line 1, column 11"},
+		{`[0,1e+]`, "line 1, column 4"},
+	} {
+		_, err := jsonc.Parse([]byte(tc.src))
+		if !errors.Is(err, intact.ErrSyntax) || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+			t.Errorf("%s: want %s, got %v", tc.src, tc.want, err)
+		}
+	}
+}
+
+func TestDepthBoundary(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{"[", `{"a":`} {
+		end := "]"
+		if prefix != "[" {
+			end = "}"
+		}
+		src := strings.Repeat(prefix, 256) + "0" + strings.Repeat(end, 256)
+		d := parse(t, src)
+		v, err := d.At().Value()
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, d, d.At().Set(v), src)
+		if _, err := jsonc.ParseStrict([]byte(prefix + src + end)); !errors.Is(err, intact.ErrUnsupported) {
+			t.Fatalf("depth 257: %v", err)
+		}
+	}
+}
 
 func TestCommentAtEOF(t *testing.T) {
 	t.Parallel()

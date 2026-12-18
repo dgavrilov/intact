@@ -62,43 +62,62 @@ func lineComment(src []byte, n *core.Item) comment {
 	return comment{}
 }
 
-func headComments(src []byte, n *core.Item) []comment {
+func headStart(src []byte, n *core.Item) int {
 	e := n.Meta.(entry)
-	pos := e.prev
-	var head []comment
+	pos, start := e.prev, e.start
+	own := e.index <= 0
 	for {
 		c := nextComment(src, pos, e.start)
 		end := e.start
-		if c.end > 0 {
+		if c.end != 0 {
 			end = c.start
 		}
 		gap := src[pos:end]
-		if bytes.Count(gap, []byte("\n")) > 1 || bytes.IndexByte(gap, ',') >= 0 {
-			head = nil
+		lines := bytes.Count(gap, []byte{'\n'})
+		if lines > 1 || bytes.IndexByte(gap, ',') >= 0 {
+			start = e.start
 		}
 		if c.end == 0 {
-			return head
+			return start
 		}
-		if e.index <= 0 || len(head) > 0 || bytes.IndexByte(src[e.prev:c.start], '\n') >= 0 {
-			head = append(head, c)
+		own = own || lines > 0
+		if own && start == e.start {
+			start = c.start
 		}
+		own = own || bytes.IndexByte(src[c.start:c.end], '\n') >= 0
 		pos = c.end
 	}
 }
 
-func headStart(src []byte, n *core.Item) int {
-	if head := headComments(src, n); len(head) > 0 {
-		return head[0].start
+func headComments(src []byte, n *core.Item) []comment {
+	e := n.Meta.(entry)
+	pos := n.From
+	if e.index < 0 {
+		pos = headStart(src, n)
 	}
-	return n.Meta.(entry).start
+	var head []comment
+	for pos < e.start {
+		c := nextComment(src, pos, e.start)
+		if c.end == 0 {
+			break
+		}
+		head = append(head, c)
+		pos = c.end
+	}
+	return head
 }
 
 // extent covers the head, line and foot comments of n and the position of a
 // new line comment. The comma stays outside unless a line comment follows it.
 func extent(src []byte, n *core.Item) (int, int) {
 	to := max(n.End, lineComment(src, n).end, linePos(src, n))
-	if foot := footComments(src, n); len(foot) > 0 {
-		to = max(to, foot[len(foot)-1].end)
+	// A container's internal foot is already inside n.End.
+	for end := n.Meta.(entry).comma; to < end; {
+		c := nextComment(src, to, end)
+		if c.end == 0 {
+			break
+		}
+		to = c.end
 	}
 	return headStart(src, n), to
 }
