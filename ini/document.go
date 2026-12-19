@@ -10,6 +10,9 @@ import (
 // RejectNull identifies formats without a null literal.
 func (backend) RejectNull() bool { return true }
 
+// RepeatedKeys keeps a repeated key; reads use its last occurrence.
+func (backend) RepeatedKeys() bool { return true }
+
 // Parse reads an independent copy of data.
 func Parse(data []byte, opts ...intact.Option) (*Document, error) {
 	return newDocument(core.Parse(backend{}, data, opts...))

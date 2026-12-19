@@ -2,9 +2,12 @@ package intact_test
 
 import (
 	"bytes"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/dgavrilov/intact"
 	"github.com/dgavrilov/intact/ini"
 	"github.com/dgavrilov/intact/jsonc"
 	"github.com/dgavrilov/intact/toml"
@@ -44,7 +47,11 @@ func fuzzDocument[D document[N], N node[N]](t *testing.T, parse parser[D], src [
 		if err != nil {
 			t.Fatalf("value %v: %v", path, err)
 		}
-		if err = n.Set(v); err != nil {
+		// The value of a repeated key loses its earlier occurrences, so it
+		// cannot be set back.
+		err = n.Set(v)
+		repeated := errors.Is(err, intact.ErrUnsupported) && strings.Contains(err.Error(), "repeated")
+		if err != nil && !repeated {
 			t.Fatalf("set %v to itself: %v", path, err)
 		}
 		if out, _ := d.Bytes(); !bytes.Equal(out, src) {

@@ -131,7 +131,16 @@ func (n Node) Len() (int, error) {
 	if x.Kind != intact.Object && x.Kind != intact.Array {
 		return 0, fmt.Errorf("len %v: %w", formatPath(n.path), intact.ErrTypeMismatch)
 	}
-	return len(x.Children), nil
+	if !x.repeated {
+		return len(x.Children), nil
+	}
+	count := 0
+	for i := range x.Keys {
+		if !shadowed(x, i) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // Members yields keys and paths in source order. Other node kinds yield nothing.
@@ -141,7 +150,10 @@ func (n Node) Members() iter.Seq2[string, Node] {
 		if err != nil || x.Kind != intact.Object {
 			return
 		}
-		for _, k := range x.Keys {
+		for i, k := range x.Keys {
+			if shadowed(x, i) {
+				continue
+			}
 			if !yield(k, n.At(k)) {
 				return
 			}

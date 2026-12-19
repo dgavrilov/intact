@@ -81,11 +81,16 @@ func readStream(src []byte) (*core.Item, error) {
 	}
 	info, _ := root.Meta.(*streamSite)
 	root.To = r.extentEnd(root, info)
+	documents := 1
 	for r.event.Type != parser.STREAM_END_EVENT {
 		if err := r.next(); err != nil {
 			return nil, err
 		}
+		if r.event.Type == parser.DOCUMENT_START_EVENT {
+			documents++
+		}
 	}
+	r.info(root).documents = documents
 	return root, nil
 }
 

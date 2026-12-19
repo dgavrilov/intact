@@ -94,5 +94,5 @@ func TestBatchLayoutAndRollback(t *testing.T) {
 	exact(t, d, src)
 	delete(fields, "z")
 	must(t, d.At("s").Set(fields))
-	exact(t, d, "top=yes\r\n[s]\n  a : 'it''s' # stay\r\n  c : \"#hash\"\r\n  d : last\r\n; foot\r\n\n[t]\nx=1")
+	exact(t, d, "top=yes\r\n[s]\n  a : 'it's' # stay\r\n  c : \"#hash\"\r\n  d : last\r\n; foot\r\n\n[t]\nx=1")
 }

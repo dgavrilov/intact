@@ -87,6 +87,13 @@ func (n Node) apply(c Change) error {
 	if err != nil || noop {
 		return err
 	}
+	all, err := n.d.checkRepeats(&c)
+	if err != nil {
+		return err
+	}
+	if all {
+		return n.deleteAll(c)
+	}
 	return n.d.commit(c)
 }
 

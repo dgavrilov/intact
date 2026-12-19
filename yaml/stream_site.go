@@ -17,6 +17,7 @@ type streamSite struct {
 	flow, hasAnchors       bool
 	entry, token, keyToken int
 	tagged                 bool
+	documents              int // set on the root only
 }
 
 func siteOf(item *core.Item) streamSite {

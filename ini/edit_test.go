@@ -63,8 +63,13 @@ func TestValues(t *testing.T) {
 	for _, tc := range []struct {
 		src, value, raw, line string
 	}{
-		{`x="a ""b"" c"`, `a "b" c`, `"a ""b"" c"`, ""},
-		{`x='it''s'`, "it's", "'it''s'", ""},
+		{`x="a ""b"" c"`, `a ""b"" c`, `"a ""b"" c"`, ""},
+		{`x='it''s'`, "it''s", "'it''s'", ""},
+		{`x='a''`, "a'", "'a''", ""},
+		{`x="v" z`, `"v" z`, `"v" z`, ""},
+		{`x="v`, `"v`, `"v`, ""},
+		{`x='v"`, `'v"`, `'v"`, ""},
+		{`x='a'# c`, `'a'# c`, `'a'# c`, ""},
 		{`x='a"b'`, `a"b`, `'a"b'`, ""},
 		{`x=""`, "", `""`, ""},
 		{"x = \"v\"  ; c", "v", `"v"`, "c"},
@@ -86,13 +91,6 @@ func TestValues(t *testing.T) {
 			must(t, e)
 			if v != tc.value || string(raw) != tc.raw || c.Line != tc.line {
 				t.Fatalf("got %q %q %q", v, raw, c.Line)
-			}
-		})
-	}
-	for _, src := range []string{"x=\"v\" z", "x=\"v", "x='v\"", "x='a''"} {
-		t.Run(src, func(t *testing.T) {
-			if _, e := ini.Parse([]byte(src)); !errors.Is(e, intact.ErrSyntax) {
-				t.Fatal(e)
 			}
 		})
 	}

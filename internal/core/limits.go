@@ -17,7 +17,11 @@ func parseRevision(b Backend, text []byte) (*Item, error) {
 	if len(text) > MaxDocumentBytes {
 		return nil, errTooLarge()
 	}
-	return b.Parse(text)
+	root, err := b.Parse(text)
+	if err == nil && allowsRepeats(b) {
+		markRepeated(root)
+	}
+	return root, err
 }
 
 func errTooLarge() error {

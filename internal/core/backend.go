@@ -44,6 +44,7 @@ type Item struct {
 	Start, End int
 	From, To   int
 	Meta       any
+	repeated   bool // an object key occurs more than once
 }
 
 // Change contains a checked operation against the current revision.

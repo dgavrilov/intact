@@ -21,13 +21,8 @@ func TestErrorPosition(t *testing.T) {
 		{name: "empty key", src: "  : x", want: "1, column 3: invalid key"},
 		{name: "duplicate section", src: "[a]\n [ a ]", want: "2, column 4: duplicate section"},
 		{name: "root conflict", src: "a=1\n[a]", want: "2, column 2: duplicate section"},
-		{name: "duplicate key", src: "[a]\nx=1\n  x:2", want: "3, column 3: duplicate key"},
 		{name: "section tail", src: "[名]  x", want: "1, column 6: invalid section tail"},
-		{name: "quote", src: "я= 'text", want: "1, column 4: unclosed quoted value"},
-		{name: "quote tail", src: `я="名" x`, want: "1, column 7: unexpected text after quote"},
-		{name: "duplicate in wide section", src: "[a]\n" + keyLines(20) + "k3=x", want: "22, column 1: duplicate key"},
 		{name: "wide root conflict", src: keyLines(20) + "[k17]", want: "21, column 2: duplicate section"},
-		{name: "key after wide section", src: keyLines(20) + "[s]\n" + keyLines(20) + "k19=x", want: "42, column 1: duplicate key"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -61,8 +56,10 @@ func TestWideSectionsKeepSeparateNames(t *testing.T) {
 func TestValueComments(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, src, value, comment string }{
-		{name: "single", src: `x='it''s;here'# note`, value: "it's;here", comment: "note"},
-		{name: "double", src: `x:"a""#b"; note`, value: `a"#b`, comment: "note"},
+		{name: "single", src: `x='it''s;here' # note`, value: "it''s;here", comment: "note"},
+		{name: "double", src: `x:"a""#b"	; note`, value: `a""#b`, comment: "note"},
+		{name: "inner quote", src: `x=""C:\a.exe" "%1"" ; c`, value: `"C:\a.exe" "%1"`, comment: "c"},
+		{name: "adjacent comment", src: `x='a'# c`, value: `'a'# c`},
 		{name: "bare", src: "x=#abc;def\t# end", value: "#abc;def", comment: "end"},
 		{name: "empty", src: "x= ; note", comment: "note"},
 	} {

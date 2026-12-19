@@ -30,14 +30,20 @@ func render(val any, quote byte) (string, error) {
 	if strings.ContainsAny(text, "\n\r\x00") {
 		return "", intact.ErrUnsupported
 	}
-	if quote == 0 && needsQuotes(text) {
-		quote = '"'
-	}
-	if quote == 0 {
+	if quote == 0 && !needsQuotes(text) {
 		return text, nil
 	}
-	q := string(quote)
-	return q + strings.ReplaceAll(text, q, q+q) + q, nil
+	// Quotes are not escaped: a value reads back only if no inner quote closes it.
+	for _, q := range []byte{quote, '"', '\''} {
+		if q == 0 {
+			continue
+		}
+		quoted := string(q) + text + string(q)
+		if closingQuote([]byte(quoted), 0, len(quoted)) == len(quoted)-1 {
+			return quoted, nil
+		}
+	}
+	return "", intact.ErrUnsupported
 }
 
 func renderValue(src []byte, x *core.Item, val any) (string, error) {

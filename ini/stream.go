@@ -14,11 +14,11 @@ type backend struct{}
 
 // Root keys and section names share one namespace. Each section has its own keys.
 type stream struct {
-	b                       []byte
-	root, section           *core.Item
-	rootNames, sectionNames names
-	pending                 []row
-	entries                 []entry
+	b             []byte
+	root, section *core.Item
+	rootNames     names
+	pending       []row
+	entries       []entry
 }
 
 func (backend) Parse(b []byte) (*core.Item, error) {
@@ -73,13 +73,6 @@ func (n *names) add(name string) {
 	}
 }
 
-func (s *stream) namesOf(x *core.Item) *names {
-	if x == s.root {
-		return &s.rootNames
-	}
-	return &s.sectionNames
-}
-
 func (s *stream) line(r row) error {
 	for i := r.start; i < r.end; i++ {
 		switch s.b[i] {
@@ -127,7 +120,6 @@ func (s *stream) addSection(first int, e *entry) error {
 	}
 	s.finishSection()
 	s.rootNames.add(name)
-	s.sectionNames = names{}
 	e.item.Kind = intact.Object
 	e.item.Start, e.item.End = -1, -1
 	s.section = &e.item
@@ -151,14 +143,12 @@ func (s *stream) addKey(first int, e *entry) error {
 	e.keyStart = first
 	e.keyEnd = trim(b, first, delim)
 	name := string(b[first:e.keyEnd])
-	seen := s.namesOf(s.section)
-	if seen.has(s.section.Keys, name) {
-		return s.at(first, "duplicate key")
+	// A repeated key is kept; reads use its last occurrence. Root keys come
+	// before the first section, so they cannot repeat a section name.
+	s.parseValue(delim+1, e)
+	if s.section == s.root {
+		s.rootNames.add(name)
 	}
-	if err := s.parseValue(delim+1, e); err != nil {
-		return err
-	}
-	seen.add(name)
 	s.section.Keys = append(s.section.Keys, name)
 	s.section.Children = append(s.section.Children, &e.item)
 	l := layoutOf(s.section)

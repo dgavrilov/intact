@@ -99,7 +99,7 @@ func childIndex(x *Item, step any) int {
 	if i, ok := step.(int); ok {
 		return i
 	}
-	return slices.Index(x.Keys, step.(string))
+	return keyIndex(x.Keys, step.(string))
 }
 
 // sameTree compares values like the native projection: object key order is

@@ -8,6 +8,9 @@ import (
 
 type backend struct{ strict bool }
 
+// RepeatedKeys keeps a repeated key; reads use its last occurrence.
+func (backend) RepeatedKeys() bool { return true }
+
 func (b backend) Parse(src []byte) (*core.Item, error) {
 	return readStream(src, b.strict)
 }

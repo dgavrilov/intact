@@ -6,9 +6,11 @@
 //
 // # Values
 //
-//   - Duplicate keys and unpaired Unicode surrogates in strings or keys are
-//     syntax errors. Error positions count lines and Unicode code points
-//     starting at one.
+//   - A repeated key is read as its last occurrence, like encoding/json does.
+//     Delete removes every occurrence; other edits of the key or below it
+//     return ErrUnsupported, as does Set of a value that holds one.
+//   - Unpaired Unicode surrogates in strings or keys are syntax errors. Error
+//     positions count lines and Unicode code points starting at one.
 //   - An integer outside int64 and a number outside float64 keep their token:
 //     Kind stays Integer or Float, AsInt and AsFloat return ErrOutOfRange and
 //     Value returns json.Number. Setting that json.Number back changes nothing.

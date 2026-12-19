@@ -127,6 +127,7 @@ comments, verification and errors; each format package describes its own syntax 
 - A document is limited to 64 MiB of UTF-8 text and paths to 256 keys and indexes.
 - A document is not safe for concurrent use, including concurrent reads.
 - Parents are not created implicitly: set a whole mapping to create a new table or section.
+- A repeated key in INI or JSON reads as its last occurrence and can only be deleted.
 
 ## Benchmarks
 

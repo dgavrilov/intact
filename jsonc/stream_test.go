@@ -27,8 +27,8 @@ func TestUnicodeEscapes(t *testing.T) {
 	check(t, d, d.At("\U0001D11E").Set(`\uD800`), `{"\ud834\udd1e":"\\uD800"}`)
 }
 
-// Objects with keyIndexMin keys or more find duplicates through a key index.
-func TestDuplicateKeys(t *testing.T) {
+// Small and wide objects read the last occurrence of a repeated key.
+func TestRepeatedKeys(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{3, 40} {
 		var b strings.Builder
@@ -36,9 +36,12 @@ func TestDuplicateKeys(t *testing.T) {
 		for i := range n {
 			fmt.Fprintf(&b, "%q:%d,", fmt.Sprint("k", i), i)
 		}
-		b.WriteString(`"k1":0}`)
-		if _, err := jsonc.Parse([]byte(b.String())); err == nil || !strings.Contains(err.Error(), `duplicate key "k1"`) {
-			t.Errorf("%d keys: got %v", n, err)
+		b.WriteString(`"k1":-1}`)
+		d := parse(t, b.String())
+		v, err := d.At("k1").AsInt()
+		count, lenErr := d.At().Len()
+		if err != nil || lenErr != nil || v != -1 || count != n {
+			t.Errorf("%d keys: got k1=%d, %d keys, %v, %v", n, v, count, err, lenErr)
 		}
 	}
 }
@@ -59,7 +62,6 @@ func TestPositions(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ src, want string }{
 		{"{\r\n\"я\": ?}", "line 2, column 6"},
-		{`{"я":0,"\u044f":1}`, "line 1, column 8"},
 		{`["private\q"]`, "line 1, column 11"},
 		{`[0,1e+]`, "line 1, column 4"},
 	} {
@@ -114,8 +116,8 @@ func TestStrictAndDuplicates(t *testing.T) {
 			t.Fatalf("strict parse of %s: %v", src, err)
 		}
 	}
-	if _, err := jsonc.Parse([]byte(`[{"a":1,"\u0061":2}]`)); !errors.Is(err, intact.ErrSyntax) {
-		t.Fatal(err)
+	if v, err := parse(t, `[{"a":1,"\u0061":2}]`).At(0, "a").AsInt(); err != nil || v != 2 {
+		t.Fatal(v, err)
 	}
 	d, err := jsonc.ParseStrict([]byte(`[1]`))
 	if err != nil {

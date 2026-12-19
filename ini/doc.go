@@ -10,11 +10,17 @@
 //     character. Values occupy one line.
 //   - Keys use = or :. A ; or # after whitespace starts an inline comment;
 //     directly after the delimiter it is data. A comment can follow a closing
-//     quote or ] without a space. Double the matching quote to escape it
-//     inside a quoted value.
-//   - Names are case-sensitive: [A] and [a] are different sections. Duplicate
-//     keys or sections and a root key with the same name as a section are
-//     syntax errors.
+//     ] without a space.
+//   - As in Windows profile files, a value in matching single or double
+//     quotes loses only the outer pair; quotes inside are literal. The closing
+//     quote is the first one followed only by blanks or by blanks and a
+//     comment. Without such a quote, the value is bare: "a" b reads as is.
+//   - A repeated key in a section or at the root is read as its last
+//     occurrence. Delete removes every occurrence; other edits of the key
+//     return ErrUnsupported, as does Set of its section.
+//   - Names are case-sensitive: [A] and [a] are different sections. Repeated
+//     sections and a root key with the same name as a section are syntax
+//     errors.
 //   - Syntax errors report a one-based line and column. Columns count Unicode
 //     code points.
 //

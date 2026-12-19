@@ -99,6 +99,10 @@ func (d *Document) WriteTo(w io.Writer) (int64, error) {
 // Modified reports a byte difference from the initial revision.
 func (d *Document) Modified() bool { return !bytes.Equal(d.original, d.text) }
 
+// Root returns the item of the current revision for format-specific reads.
+// The caller must not change it.
+func (d *Document) Root() *Item { return d.root }
+
 // Encoding reports the resolved character encoding.
 func (d *Document) Encoding() intact.Encoding { return d.charset.id }
 

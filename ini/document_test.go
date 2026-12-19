@@ -103,7 +103,7 @@ func TestCreate(t *testing.T) {
 	exact(t, d, "key=root\n[app]\na=1\nz=0")
 }
 func TestInvalid(t *testing.T) {
-	for name, s := range map[string]string{"section": "[oops", "bare": "x", "duplicate": "x=1\nx=2", "conflict": "x=1\n[x]", "nul": "x=\x00"} {
+	for name, s := range map[string]string{"section": "[oops", "bare": "x", "conflict": "x=1\n[x]", "nul": "x=\x00"} {
 		t.Run(name, func(t *testing.T) {
 			if _, e := ini.Parse([]byte(s)); !errors.Is(e, intact.ErrSyntax) {
 				t.Fatal(e)

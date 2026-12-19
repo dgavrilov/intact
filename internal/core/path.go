@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -56,7 +55,7 @@ func (c *lookupCache) find(parent *Item, key string) *Item {
 			return c.index[key]
 		}
 	}
-	if i := slices.Index(parent.Keys, key); i >= 0 {
+	if i := keyIndex(parent.Keys, key); i >= 0 {
 		return parent.Children[i]
 	}
 	return nil

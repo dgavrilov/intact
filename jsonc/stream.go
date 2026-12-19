@@ -3,7 +3,6 @@ package jsonc
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/dgavrilov/intact"
@@ -99,34 +98,6 @@ func (s *stream) member(n *core.Item) (int, error) {
 	return key.Start + len(key.Literal), nil
 }
 
-// Smaller objects find duplicate keys by a linear search.
-const keyIndexMin = 16
-
-// Check the completed object so the temporary index needs only one allocation
-// plan and nested objects do not hold live indexes at the same time.
-func (s *stream) uniqueKeys(n *core.Item) error {
-	if len(n.Keys) < keyIndexMin {
-		for i := 1; i < len(n.Keys); i++ {
-			if slices.Contains(n.Keys[:i], n.Keys[i]) {
-				return s.duplicate(n, i)
-			}
-		}
-		return nil
-	}
-	seen := make(map[string]struct{}, len(n.Keys))
-	for i, name := range n.Keys {
-		if _, ok := seen[name]; ok {
-			return s.duplicate(n, i)
-		}
-		seen[name] = struct{}{}
-	}
-	return nil
-}
-
-func (s *stream) duplicate(n *core.Item, i int) error {
-	return s.at(n.Children[i].Meta.(*entry).start, fmt.Errorf("duplicate key %.80q", n.Keys[i]))
-}
-
 func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
 	var e *entry
 	prev := n.Start + 1
@@ -144,8 +115,9 @@ func (s *stream) collection(n *core.Item, closeByte byte, depth int) error {
 			prev = child.End
 		}
 		if done {
+			// A repeated key is kept; reads use its last occurrence.
 			s.reader.Close()
-			return s.uniqueKeys(n)
+			return nil
 		}
 		e = s.newEntry()
 		*e = entry{start: s.reader.Position(), prev: prev, index: i}

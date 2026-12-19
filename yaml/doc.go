@@ -6,6 +6,7 @@
 // # Documents
 //
 //   - The root is the first document of a stream; later documents are kept.
+//     Document.Documents reports their number.
 //     In a stream with only comments, the last comment block is the root foot.
 //   - Mapping keys must be strings. An alias to a string is a valid key, but
 //     its entry cannot be renamed.
