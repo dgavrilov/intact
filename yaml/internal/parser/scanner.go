@@ -139,10 +139,10 @@ func isZeroChar(b []byte, i int) bool {
 	return b[i] == 0x00
 }
 
-// Check if the beginning of the buffer is a BOM. As in go-yaml, the position
-// is not used.
-func isBOM(b []byte, _ int) bool {
-	return b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF
+// Check if the character at the specified position is a BOM. go-yaml checks
+// the start of the buffer, which holds stale text after the buffer moves.
+func isBOM(b []byte, i int) bool {
+	return len(b) > i+2 && b[i] == 0xEF && b[i+1] == 0xBB && b[i+2] == 0xBF
 }
 
 // Check if the character at the specified position is space.
@@ -2517,7 +2517,9 @@ func (parser *Parser) scanToNextToken() error {
 				return err
 			}
 		}
-		if parser.mark.Column == 1 && isBOM(parser.buffer, parser.buffer_pos) {
+		// Only at the start of the stream: a skipped BOM elsewhere would
+		// shift the column of the following key.
+		if parser.mark.Index == 0 && isBOM(parser.buffer, parser.buffer_pos) {
 			parser.skip()
 		}
 		if parser.mark.Column == 1 && parser.flow_level == 0 &&

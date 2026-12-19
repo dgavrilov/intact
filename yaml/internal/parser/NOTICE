@@ -5,7 +5,9 @@ plugin_parser.go and yaml.go. The scanner treats CRLF after a comment
 as a single line break. Marks include input byte offsets, and events
 carry source spans for individual comment lines and scalar token offsets
 after tags and anchors. The parser accepts
-YAML 1.2 version directives in addition to YAML 1.1.
+YAML 1.2 version directives in addition to YAML 1.1. The BOM check reads
+the current position, not the start of the buffer, and the scanner skips
+a BOM only at the start of the stream.
 The original project notice follows.
 
 The following files were ported to Go from C files of libyaml, and thus are

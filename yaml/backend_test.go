@@ -2,7 +2,9 @@ package yaml_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dgavrilov/intact"
@@ -29,6 +31,35 @@ func exact(t *testing.T, d *yaml.Document, want string) {
 	must(t, err)
 	if string(got) != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// The scanner reads through a buffer that moves its unread text to the start.
+// A U+FEFF at the start of the buffer must not affect later lines.
+func TestByteOrderMarkInText(t *testing.T) {
+	t.Parallel()
+	const bom = "\uFEFF"
+	var keys strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&keys, "key%d: v%d\n", i, i)
+	}
+	comment := "# " + strings.Repeat(bom, 700) + "\n"
+	for _, tc := range []struct {
+		name, src, key, want string
+	}{
+		{"comment", comment + keys.String(), "key49", "v49"},
+		{"anchor after comment", comment + "a: &x one\nb: *x\n", "b", "one"},
+		{"line start", "pad: " + strings.Repeat("x", 600) + "\n" + bom + "key0: v0\n", bom + "key0", "v0"},
+		{"stream start", bom + bom + "a: one\n", "a", "one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := parse(t, tc.src).At(tc.key).AsString()
+			must(t, err)
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
