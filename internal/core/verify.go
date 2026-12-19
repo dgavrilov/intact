@@ -74,6 +74,11 @@ func sameMembers(a, b *Item, skipA, skipB int) bool {
 		}
 		return true
 	}
+	return sameMembersByKey(a, b, skipA, skipB)
+}
+
+// sameMembersByKey compares objects whose keys have a different order.
+func sameMembersByKey(a, b *Item, skipA, skipB int) bool {
 	index := make(map[string]int, len(b.Keys))
 	for j, k := range b.Keys {
 		index[k] = j
